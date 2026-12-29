@@ -334,7 +334,7 @@
         <button type="button" data-model="Xenova/whisper-base">准确 base·约80MB</button>
       </div>
     </div>
-    <p class="sdesc" id="engineDesc">本地Whisper：在手机里识别，不连谷歌。第一次点旁听会下载模型（tiny 约41MB，建议连WiFi），下完缓存、以后不用再下。约每5秒出一句字幕。粤语用中文模型转普通话文字。</p>
+    <p class="sdesc" id="engineDesc">本地Whisper：在手机里识别，不连谷歌。第一次点旁听会下载模型（tiny 约41MB，建议连WiFi），下完缓存、以后不用再下。约每3秒出一句字幕。粤语用中文模型转普通话文字。</p>
   </div>
 
   <!-- ================= 泰语模式 ================= -->
@@ -960,7 +960,7 @@
   function viaMyMemory(text, pair){
     var url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
               "&langpair=" + encodeURIComponent(pair);
-    return fetchJSONTimeout(url, 8000).then(function(data){
+    return fetchJSONTimeout(url, 4000).then(function(data){
       var t = data && data.responseData && data.responseData.translatedText;
       if (!t || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(t)) throw new Error("quota");
       return t.trim();
@@ -969,7 +969,7 @@
   function viaGoogle(text, sl, tl){
     var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl +
               "&tl=" + tl + "&dt=t&q=" + encodeURIComponent(text);
-    return fetchJSONTimeout(url, 8000).then(function(data){
+    return fetchJSONTimeout(url, 4000).then(function(data){
       if (!data || !data[0]) throw new Error("empty");
       var t = data[0].map(function(seg){ return seg && seg[0] ? seg[0] : ""; }).join("");
       if (!t) throw new Error("empty");
@@ -1674,7 +1674,7 @@
 
   /* ================= 本地 Whisper 引擎（不依赖谷歌） =================
      安卓 Chrome 的 webkitSpeechRecognition 要连谷歌服务，onaudiostart
-     不来时整体不通。本地引擎：getUserMedia 采 PCM → VAD 断句（约5秒一段）
+     不来时整体不通。本地引擎：getUserMedia 采 PCM → VAD 断句（约3秒一段）
      → Web Worker 里 transformers.js + Whisper q8 WASM 推理 → 文本走原有
      纠错/翻译通道。模型首次下载后浏览器缓存。泰语 language=thai；
      粤语/中文 language=chinese（tiny/base 无粤语专用 token，输出中文文字，
@@ -1692,7 +1692,7 @@
       });
       stopRecognition();
       $("engineDesc").textContent = engineMode === "whisper"
-        ? "本地Whisper：在手机里识别，不连谷歌。第一次点旁听会下载模型（tiny 约41MB，建议连WiFi），下完缓存、以后不用再下。约每5秒出一句字幕。粤语用中文模型转普通话文字。"
+        ? "本地Whisper：在手机里识别，不连谷歌。第一次点旁听会下载模型（tiny 约41MB，建议连WiFi），下完缓存、以后不用再下。约每3秒出一句字幕。粤语用中文模型转普通话文字。"
         : "谷歌识别：浏览器自带语音识别，要连谷歌服务；连不上时旁听会卡住。本地Whisper不依赖它。";
       toast(engineMode === "whisper" ? "识别引擎：本地Whisper" : "识别引擎：谷歌识别");
     });
@@ -1724,10 +1724,13 @@
       "  if (!loading){",
       "    loading = loadLib().then(function(lib){",
       "      lib.env.allowLocalModels = false;",
-      "      return lib.pipeline('automatic-speech-recognition', model, {",
-      "        device:'wasm', dtype:'q8',",
-      "        progress_callback:function(p){ postMessage({type:'progress', status:p.status||'', file:p.file||'', progress:(typeof p.progress==='number'?Math.round(p.progress):null)}); }",
-      "      });",
+      "      var opts={dtype:'q8', progress_callback:function(p){ postMessage({type:'progress', status:p.status||'', file:p.file||'', progress:(typeof p.progress==='number'?Math.round(p.progress):null)}); }};",
+      "      var tryDev=function(dev){ var o=Object.assign({},opts,{device:dev}); return lib.pipeline('automatic-speech-recognition', model, o); };",
+      "      // 优先 WebGPU（快数倍），不支持/失败自动回退 WASM",
+      "      if (typeof navigator!=='undefined' && navigator.gpu){",
+      "        return tryDev('webgpu').then(function(m){ postMessage({type:'device', device:'webgpu'}); return m; }, function(){ return tryDev('wasm').then(function(m){ postMessage({type:'device', device:'wasm'}); return m; }); });",
+      "      }",
+      "      return tryDev('wasm').then(function(m){ postMessage({type:'device', device:'wasm'}); return m; });",
       "    }).then(function(m){ asr=m; postMessage({type:'ready'}); return m; });",
       "  }",
       "  return loading;",
@@ -1737,8 +1740,9 @@
       "  try{",
       "    var m = await load(d.model);",
       "    if (d.type === 'load') return;",
-      "    var out = await m(d.audio, { language:d.language, task:'transcribe' });",
-      "    postMessage({type:'result', id:d.id, text:(out && out.text) || ''});",
+      "    var t0 = Date.now();",
+      "    var out = await m(d.audio, { language:d.language, task:'transcribe', chunk_length_s:15, stride_length_s:3, return_timestamps:false, num_beams:1, temperature:0 });",
+      "    postMessage({type:'result', id:d.id, text:(out && out.text) || '', ms:Date.now()-t0});",
       "  }catch(err){",
       "    loading = null;",
       "    postMessage({type:'error', id:d.id, message:String((err && err.message) || err)});",
@@ -1755,11 +1759,12 @@
             "MB，请连WiFi别关页面；下完以后不用再下。");
         return;
       }
+      if (d.type === "device"){ whisper.device = d.device; return; }
       if (d.type === "ready"){
         whisper.ready = true; whisper.loading = false;
         if (rec.want && rec.cfg && rec.cfg.statusFn)
           rec.cfg.statusFn(rec.cfg.kind === "listen"
-            ? "本地模型已就绪，正在旁听泰语…约每5秒出一句字幕，手机靠近说话人。"
+            ? "本地模型已就绪，正在旁听泰语…约每3秒出一句字幕，手机靠近说话人。"
             : "本地模型已就绪，请说" + rec.cfg.langLabel + "…说完停顿一下出字。", "ok");
         return;
       }
@@ -1791,6 +1796,32 @@
     return out;
   }
   var WHISPER_JUNK = /^(ขอบคุณที่รับชม|ขอบคุณสำหรับการรับชม|thanks for watching|thank you for watching|字幕由|请不吝点赞|订阅|明镜与点点|謝謝觀看|谢谢观看)[\s\S]{0,20}$/i;
+  // 说话人粗分（估计）：按音高(F0)+能量聚类 A/B/C，本地无真 diarization
+  var SPK = [{label:"A", color:"#2dd4bf", bg:"#0f766e"}, {label:"B", color:"#fbbf24", bg:"#b45309"}, {label:"C", color:"#f472b6", bg:"#be185d"}];
+  var spkClusters = []; // {pitch}
+  function estimatePitch(buf, rate){
+    // 取能量最高的 0.25 秒做自相关估基频
+    var win = Math.floor(rate*0.25), best=0, bestE=-1;
+    for (var st=0; st+win<buf.length; st+=win){
+      var e=0; for (var i=st;i<st+win;i+=4) e+=buf[i]*buf[i];
+      if (e>bestE){bestE=e;best=st;}
+    }
+    var seg=buf.slice(best,best+win), minP=Math.floor(rate/350), maxP=Math.floor(rate/70);
+    var bestLag=0,bestCorr=0;
+    for (var lag=minP;lag<=maxP;lag++){
+      var c=0; for (var j=0;j<seg.length-lag;j+=2) c+=seg[j]*seg[j+lag];
+      if (c>bestCorr){bestCorr=c;bestLag=lag;}
+    }
+    return bestLag? rate/bestLag : 0;
+  }
+  function assignSpeaker(pitch){
+    if (!pitch) return spkClusters.length? spkClusters.length-1 : 0;
+    var best=-1,bestDiff=1e9;
+    spkClusters.forEach(function(c,i){ var d=Math.abs(Math.log(pitch/c.pitch)); if(d<bestDiff){bestDiff=d;best=i;} });
+    if (best>-1 && bestDiff<0.22){ spkClusters[best].pitch=(spkClusters[best].pitch*3+pitch)/4; return best; }
+    if (spkClusters.length<3){ spkClusters.push({pitch:pitch}); return spkClusters.length-1; }
+    return best;
+  }
   function flushWhisperSegment(cfg, session){
     if (!whisper.bufLen) return;
     var rate = whisper.ctx ? whisper.ctx.sampleRate : 48000;
@@ -1801,11 +1832,14 @@
     });
     whisper.buf = []; whisper.bufLen = 0; whisper.speechMs = 0; whisper.silenceMs = 0;
     if (peak < 0.012) return; // 基本没声音，丢弃防幻觉字幕
-    if (whisper.queue >= 3){ whisper.dropped++; return; }
+    // 队列只留最新：上一段还在识别时新段直接顶掉等待中的旧段，不积压
+    if (whisper.queue >= 2){ whisper.dropped++; return; }
+    var spkIdx = cfg.kind==="listen" ? assignSpeaker(estimatePitch(merged, rate)) : 0;
     var audio = resample16k(merged, rate);
     var id = ++whisper.seq;
     whisper.queue++;
-    if (cfg.kind === "listen" && cfg.statusFn) cfg.statusFn("听到一段，本地识别中…字幕马上出来。", "ok");
+    var segT0 = Date.now();
+    if (cfg.kind === "listen" && cfg.statusFn) cfg.statusFn("听到一段，本地识别中…（" + (whisper.device === "webgpu" ? "WebGPU加速" : "WASM") + "）", "ok");
     whisper.pending[id] = function(d){
       whisper.queue = Math.max(0, whisper.queue - 1);
       if (!rec.want || session !== rec.session) return;
@@ -1817,9 +1851,12 @@
       var text = String(d.text || "").trim();
       if (!text || WHISPER_JUNK.test(text)) return;
       rec.errorRetries = 0; rec.lastEvent = "whisper-result";
+      if (cfg.kind === "listen" && cfg.statusFn)
+        cfg.statusFn("字幕已出（本段耗时约" + ((Date.now()-segT0)/1000).toFixed(1) + "秒" +
+          (whisper.dropped ? "，已丢弃积压" + whisper.dropped + "段保实时" : "") + "），继续旁听中…", "ok");
       armSilenceTimer();
       if (cfg.kind === "listen"){
-        addSegment(text, null);
+        addSegment(text, null, spkIdx);
       } else {
         rec.finalText += text;
         if (cfg.onInterim) cfg.onInterim("", rec.finalText);
@@ -1840,7 +1877,7 @@
   }
   function startWhisperRecognition(cfg){
     var session = ++rec.session;
-    rec.audioStarted = false; rec.lastEvent = "whisper-start";
+    rec.audioStarted = false; rec.lastEvent = "whisper-start"; spkClusters = []; whisper.dropped = 0;
     if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){
       stopRecognition();
       cfg.statusFn("这个浏览器没有麦克风接口，本地识别也用不了。请用 Chrome 打开本页再试。", "err");
@@ -1877,10 +1914,10 @@
         if (rms > 0.008){ whisper.speechMs += ms; whisper.silenceMs = 0; }
         else whisper.silenceMs += ms;
         var durMs = whisper.bufLen / rate * 1000;
-        // VAD 断句：说满约5秒切一段；或已说话且停顿0.9秒提前出句
-        if (durMs >= 5000 || (whisper.speechMs >= 600 && whisper.silenceMs >= 900 && durMs >= 1800)){
+        // VAD 断句（提速版）：说满约3秒切一段；或已说话且停顿0.5秒提前出句
+        if (durMs >= 3000 || (whisper.speechMs >= 400 && whisper.silenceMs >= 500 && durMs >= 1200)){
           flushWhisperSegment(cfg, session);
-        } else if (durMs >= 7000){
+        } else if (durMs >= 4000){
           flushWhisperSegment(cfg, session);
         }
       };
@@ -1889,7 +1926,7 @@
       rec.audioStarted = true; rec.lastEvent = "whisper-mic-open";
       cfg.statusFn(whisper.ready
         ? (cfg.kind === "listen"
-            ? "麦克风已打开，本地Whisper正在旁听泰语…约每5秒出一句字幕。"
+            ? "麦克风已打开，本地Whisper正在旁听泰语…约每3秒出一句字幕。"
             : "麦克风已打开，请说" + cfg.langLabel + "…说完停顿一下出字。")
         : "麦克风已打开，正在下载/加载本地识别模型（第一次约" +
           (whisperModel.indexOf("base") > -1 ? "80" : "41") +
@@ -1967,7 +2004,7 @@
     function pad(n){ return (n<10?"0":"") + n; }
     return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
   }
-  function addSegment(thRaw, conf){
+  function addSegment(thRaw, conf, spkIdx){
     thRaw = String(thRaw).trim();
     if (!thRaw) return;
     $("subEmpty").hidden = true;
@@ -1976,20 +2013,35 @@
     var fix = correctRecognition(thRaw, "th", ctx, true);
     var th = fix.text || thRaw;
     var low = !!(conf && conf.low);
-    var seg = {id:++listenState.seq, time:nowTime(), th:th, raw:thRaw, zh:"翻译中…",
-               fixed:fix.changed, low:low};
-    listenState.segments.push(seg);
+    var spk = SPK[spkIdx||0];
+    var last = listenState.segments[listenState.segments.length-1];
+    var merge = last && last.spk === (spkIdx||0);
+    var seg = merge ? last : {id:++listenState.seq, time:nowTime(), th:th, raw:thRaw, zh:"翻译中…",
+               fixed:fix.changed, low:low, spk:(spkIdx||0)};
+    if (merge){ seg.th += " " + th; }
+    if (!merge) listenState.segments.push(seg);
     if (listenState.segments.length > 200) listenState.segments.shift();
+    if (merge){
+      var old = $("seg-" + seg.id);
+      if (old){ var sth=old.querySelector(".sth"); if(sth) sth.textContent = seg.th; }
+      translateFast(th, "th", "zh-CN", "th|zh-CN").then(function(dst){
+        seg.zh = (seg.zh && seg.zh!=="翻译中…") ? seg.zh + " " + dst : dst;
+        var el=$("seg-"+seg.id); if(el){var z=el.querySelector(".szh"); z.textContent=seg.zh; z.classList.remove("pending");}
+        scrollSubs();
+      }, function(){});
+      scrollSubs(); return;
+    }
     var div = document.createElement("div");
     div.className = "sub" + (low ? " lowconf" : "");
     div.id = "seg-" + seg.id;
-    div.innerHTML = '<div class="stime">' + seg.time +
+    div.style.borderLeft = "6px solid " + spk.color;
+    div.innerHTML = '<div class="stime"><span style="display:inline-flex;align-items:center;gap:6px;background:'+spk.bg+';color:#fff;border-radius:999px;padding:2px 10px;font-weight:900;margin-right:8px">👤 说话人'+spk.label+'（估计）</span>' + seg.time +
       (fix.changed ? '<span class="badge fix">已纠错</span>' : '') +
       (low ? '<span class="badge low">置信度低 · 请确认</span>' : '') + '</div>' +
-      '<div class="sth thai">' + esc(th) + '</div>' +
+      '<div class="sth thai" style="font-size:16px;opacity:.85">' + esc(th) + '</div>' +
       (fix.changed ? '<div class="sraw">原识别：' + esc(thRaw) +
         (fix.changes.length ? "（" + esc(fix.changes.join("；")) + "）" : "") + '</div>' : '') +
-      '<div class="szh pending">翻译中…</div>' +
+      '<div class="szh pending" style="font-size:26px;font-weight:900;line-height:1.35">翻译中…</div>' +
       '<div class="sverify"></div>' +
       '<button type="button" class="sbig">大字确认这句</button>';
     $("subStream").insertBefore(div, $("subInterim"));
@@ -2001,21 +2053,11 @@
     });
     setInterim("");
     scrollSubs();
-    // 快速通道先出草稿译文，校验通道随后替换并标注
-    translateVerified(th, "th", "zh-CN", "th|zh-CN", "zh-CN|th", "th", function(draft){
-      seg.zh = draft;
+    // 提速：旁听先出泰文（上方已显示），中文走快速通道先到先得，不再等双接口+回译校验
+    translateFast(th, "th", "zh-CN", "th|zh-CN").then(function(dst){
+      seg.zh = dst;
       var el = $("seg-" + seg.id);
-      if (el){ var z = el.querySelector(".szh"); z.textContent = draft; z.classList.remove("pending"); }
-      scrollSubs();
-    }).then(function(v){
-      seg.zh = v.dst;
-      var el = $("seg-" + seg.id);
-      if (el){
-        var z = el.querySelector(".szh"); z.textContent = v.dst; z.classList.remove("pending");
-        var n = verifyNote(v), sv = el.querySelector(".sverify");
-        sv.textContent = n.text;
-        sv.classList.toggle("warn", n.warn);
-      }
+      if (el){ var z = el.querySelector(".szh"); z.textContent = dst; z.classList.remove("pending"); }
       scrollSubs();
     }, function(){
       seg.zh = "（这句翻译失败：网络或免费接口问题，新句会继续自动翻译）";
