@@ -1,0 +1,2459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>中泰实时翻译器</title>
+<style>
+  :root{
+    --bg:#0a1120; --bg2:#0e1830; --panel:#131f38; --panel2:#182747;
+    --line:#26365c; --text:#f2f6fd; --muted:#a9b8d4; --faint:#7e90b5;
+    --amber:#f6b73c; --amber-ink:#231600; --teal:#2fd6b5; --red:#ff6b5e;
+    --radius:18px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:
+      radial-gradient(900px 480px at 85% -10%, rgba(246,183,60,.14), transparent 60%),
+      radial-gradient(800px 520px at -10% 0%, rgba(47,214,181,.12), transparent 60%),
+      linear-gradient(180deg,var(--bg2),var(--bg) 320px);
+    color:var(--text);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .thai{font-family:"Thonburi","Noto Sans Thai","Leelawadee UI","Tahoma","PingFang SC","Microsoft YaHei",sans-serif}
+  main{max-width:1060px;margin:0 auto;padding:16px 16px 56px}
+  button{font-family:inherit;cursor:pointer;border:0;color:inherit;background:none;min-height:44px}
+  button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid rgba(246,183,60,.65);outline-offset:2px}
+
+  .lead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:4px 2px 14px}
+  .lead h1{font-size:26px;margin:0;font-weight:900;letter-spacing:.02em}
+  .lead p{margin:0;color:var(--muted);font-size:15px}
+
+  /* ---------- 两个独立大入口 ---------- */
+  .tabs{position:sticky;top:8px;z-index:40;display:grid;grid-template-columns:1fr 1fr;gap:10px;
+    background:rgba(10,17,32,.92);backdrop-filter:blur(8px);padding:8px;border:1px solid var(--line);border-radius:20px}
+  .tab{border-radius:14px;padding:14px 8px 12px;font-size:22px;font-weight:900;color:var(--muted);
+    background:#0c1628;border:1.5px solid var(--line);line-height:1.25}
+  .tab small{display:block;font-size:13px;font-weight:500;margin-top:4px;color:var(--faint);line-height:1.45}
+  .tab.active-thai{background:var(--teal);color:#03231b;border-color:var(--teal)}
+  .tab.active-thai small{color:rgba(3,35,27,.75)}
+  .tab.active-yue{background:var(--amber);color:var(--amber-ink);border-color:var(--amber)}
+  .tab.active-yue small{color:rgba(35,22,0,.72)}
+  .panel{margin-top:16px}
+
+  /* ---------- 灵敏度 / 电平 / 纠错校验 ---------- */
+  .sensbar{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:13px 15px}
+  .sensbar .srow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .sensbar .slabel{font-size:16px;font-weight:900}
+  .sens-btns{display:flex;gap:8px;flex:1;min-width:220px}
+  .sens-btns button{flex:1;border-radius:11px;padding:10px 4px;font-size:16px;font-weight:800;min-height:46px;
+    background:#0c1628;border:1.5px solid var(--line);color:var(--muted)}
+  .sens-btns button.active{background:var(--teal);color:#03231b;border-color:var(--teal)}
+  .sensbar .sdesc{color:var(--muted);font-size:13.5px;line-height:1.65;margin:9px 0 0}
+  .sensbar .sdesc b{color:var(--amber)}
+  .meter{display:flex;align-items:center;gap:10px;margin-top:12px;background:#060d1a;
+    border:1px solid var(--line);border-radius:12px;padding:10px 13px;font-size:13.5px;color:var(--muted)}
+  .meter .mlabel{flex:none;font-weight:800;color:var(--text)}
+  .level-track{flex:1;height:12px;border-radius:7px;background:#16233f;overflow:hidden;min-width:70px}
+  .level-fill{height:100%;width:0%;border-radius:7px;background:linear-gradient(90deg,var(--teal) 55%,var(--amber) 80%,var(--red));
+    transition:width .08s linear}
+  .level-num{flex:none;min-width:42px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text);font-weight:800}
+  .level-hint{flex:none}
+  .listenbox .meter{flex-basis:100%;margin-top:2px}
+  .fixnote{color:var(--teal);font-size:14px;margin-top:7px;line-height:1.6}
+  .fixnote:empty{display:none}
+  .verifynote{color:var(--muted);font-size:14px;margin-top:5px;line-height:1.65}
+  .verifynote:empty{display:none}
+  .verifynote.warn{color:#ffd9a8;background:rgba(246,183,60,.1);border:1px solid rgba(246,183,60,.45);
+    border-radius:11px;padding:9px 12px}
+  .badge{display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:2px 9px;margin-left:8px;vertical-align:2px}
+  .badge.fix{background:rgba(47,214,181,.16);color:var(--teal);border:1px solid rgba(47,214,181,.5)}
+  .badge.low{background:rgba(246,183,60,.18);color:var(--amber);border:1px solid rgba(246,183,60,.6)}
+  .badge.draft{background:rgba(255,255,255,.08);color:var(--muted);border:1px solid var(--line)}
+  .result.lowconf{border-color:var(--amber);box-shadow:0 0 0 2px rgba(246,183,60,.35)}
+  .bigbtn.alert{background:var(--amber);color:var(--amber-ink)}
+  .sub.lowconf{background:rgba(246,183,60,.08);border:1px solid rgba(246,183,60,.5);border-radius:12px;padding:10px}
+  .sub .sraw{font-size:13px;color:var(--faint);margin-top:3px;line-height:1.55;word-break:break-word}
+  .sub .sverify{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.6;word-break:break-word}
+  .sub .sverify.warn{color:#ffd9a8}
+  .sub .sbig{margin-top:8px;background:rgba(246,183,60,.16);color:var(--amber);
+    border:1px solid rgba(246,183,60,.55);border-radius:10px;padding:8px 14px;font-size:14.5px;font-weight:800;min-height:42px}
+  .panel-intro{margin:0 2px 14px;color:var(--muted);font-size:15px;line-height:1.65}
+  .panel-intro b{color:var(--text)}
+
+  .card-box{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+    border-radius:22px;padding:16px;box-shadow:0 18px 44px rgba(0,0,0,.38);margin-bottom:16px}
+  .card-box h2{margin:0;font-size:21px;font-weight:900}
+  .card-box .sub{color:var(--muted);font-size:14px;line-height:1.65;margin:6px 0 0}
+
+  /* ---------- 诊断 ---------- */
+  .diag{border-color:rgba(246,183,60,.55)}
+  .diag-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .diag-btns button{border-radius:14px;padding:14px 8px;font-size:18px;font-weight:900;min-height:56px}
+  #testTtsBtn{background:var(--amber);color:var(--amber-ink)}
+  #testMicBtn{background:#0c1628;border:1.5px solid var(--teal);color:var(--teal)}
+  .diag-btns button.playing{background:var(--red);color:#fff}
+  .statusbox{margin-top:12px;background:#060d1a;border:1px solid var(--line);border-radius:14px;
+    padding:12px 14px;font-size:15px;line-height:1.7;color:#d7e2f5;min-height:52px;word-break:break-word}
+  .statusbox.err{border-color:rgba(255,107,94,.6);color:#ffd9d4}
+  .statusbox.ok{border-color:rgba(47,214,181,.55)}
+  .statusbox .dotlive{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);
+    margin-right:7px;animation:pulse 1s infinite;vertical-align:1px}
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.55);opacity:.55}}
+
+  /* ---------- 麦克风不可用引导 ---------- */
+  .mic-help{margin-top:14px;border:1.5px solid rgba(246,183,60,.65);border-radius:16px;
+    background:linear-gradient(180deg,rgba(246,183,60,.14),rgba(246,183,60,.05));overflow:hidden}
+  .mic-help-toggle{width:100%;display:flex;align-items:center;gap:10px;text-align:left;
+    padding:14px 16px;font-size:18px;font-weight:900;color:var(--amber);min-height:56px;line-height:1.4}
+  .mic-help-toggle .chev{margin-left:auto;font-size:20px;flex:none;transition:transform .2s}
+  .mic-help.open .mic-help-toggle .chev{transform:rotate(180deg)}
+  .mic-help-body{padding:2px 16px 16px;font-size:15.5px;line-height:1.75;color:#f3e7c8}
+  .mic-help-body p{margin:0 0 10px}
+  .mic-help-body ol{margin:0 0 12px;padding-left:26px}
+  .mic-help-body li{margin:7px 0}
+  .mic-help-body b{color:#fff}
+  .mic-help-fallback{background:rgba(6,13,26,.55);border:1px solid rgba(246,183,60,.4);
+    border-radius:12px;padding:11px 13px;color:#ffe9bd}
+
+  /* ---------- 旁听 ---------- */
+  .listen-box{border:1.5px solid var(--teal);background:linear-gradient(180deg,#10233a,#0b1729)}
+  .big-start{width:100%;margin-top:14px;background:var(--teal);color:#03231b;border-radius:16px;
+    font-size:22px;font-weight:900;padding:17px 10px;min-height:64px}
+  .big-start.on{background:var(--red);color:#2b0603}
+  .listen-controls{display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
+  .listen-controls button{border-radius:12px;padding:11px 16px;font-size:16px;font-weight:800;min-height:48px;
+    background:#0c1628;border:1px solid var(--line);color:var(--text)}
+  .substream{margin-top:12px;background:#060d1a;border:1px solid var(--line);border-radius:16px;
+    padding:14px;max-height:48vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .sub-empty{color:var(--faint);font-size:15px;line-height:1.7;text-align:center;padding:22px 8px}
+  .sub{padding:10px 2px;border-bottom:1px solid rgba(38,54,92,.65)}
+  .sub:last-of-type{border-bottom:0}
+  .sub .stime{font-size:12px;color:var(--faint)}
+  .sub .sth{color:#ffe1a3;line-height:1.5;margin-top:2px;word-break:break-word}
+  .sub .szh{color:#fff;font-weight:700;line-height:1.55;margin-top:3px;word-break:break-word}
+  .sub .szh.pending{color:var(--faint);font-weight:500}
+  .substream.fs1 .sth{font-size:18px}.substream.fs1 .szh{font-size:20px}
+  .substream.fs2 .sth{font-size:22px}.substream.fs2 .szh{font-size:25px}
+  .substream.fs3 .sth{font-size:27px}.substream.fs3 .szh{font-size:31px}
+  .sub-interim{padding:10px 2px 2px;color:#8fa3c4;line-height:1.55;word-break:break-word}
+  .sub-interim .ith{font-style:italic}
+  .sub-interim .izh{color:#7286ab;margin-top:2px}
+  .substream.fs1 .sub-interim{font-size:17px}.substream.fs2 .sub-interim{font-size:21px}.substream.fs3 .sub-interim{font-size:26px}
+
+  /* ---------- 翻译器 ---------- */
+  .dirbar{display:grid;grid-template-columns:1fr 52px 1fr;gap:8px;align-items:stretch;margin-top:14px}
+  .dirbtn{background:#0c1628;border:1px solid var(--line);border-radius:14px;padding:11px 6px;font-size:17px;font-weight:800;color:var(--muted)}
+  .dirbtn small{display:block;font-size:12px;font-weight:500;margin-top:2px;color:var(--faint)}
+  .dirbtn.active{background:var(--amber);color:var(--amber-ink);border-color:var(--amber)}
+  .dirbtn.active small{color:rgba(35,22,0,.7)}
+  .swapbtn{background:#0c1628;border:1px solid var(--line);border-radius:14px;font-size:22px;color:var(--teal)}
+  .fixed-dir{margin-top:14px;background:#0c1628;border:1px solid rgba(47,214,181,.5);border-radius:14px;
+    padding:12px 14px;font-size:17px;font-weight:800;color:var(--teal);text-align:center}
+  .fixed-dir small{display:block;font-size:13px;font-weight:500;color:var(--muted);margin-top:3px}
+  .inputwrap{margin-top:14px;background:#0c1628;border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+  .inputwrap label{font-size:13px;color:var(--faint);display:flex;justify-content:space-between}
+  textarea{width:100%;background:none;border:0;resize:vertical;min-height:74px;color:var(--text);
+    font-size:21px;line-height:1.5;font-family:inherit;padding:6px 0 0}
+  textarea::placeholder{color:#5d6f92}
+  textarea:focus{outline:none}
+  .inputwrap:focus-within{border-color:var(--amber)}
+  .quickchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .quickchips button{background:#0c1628;border:1px solid var(--line);border-radius:999px;
+    padding:8px 14px;font-size:15px;color:var(--muted);min-height:40px}
+  .actions{display:grid;grid-template-columns:1.25fr 1fr auto;gap:10px;margin-top:14px}
+  .micbtn{background:var(--teal);color:#03231b;border-radius:16px;font-size:18px;font-weight:900;
+    padding:14px 8px;display:flex;align-items:center;justify-content:center;gap:9px;min-height:58px}
+  .micbtn .dot{width:14px;height:14px;border-radius:50%;background:#03231b;flex:none}
+  .micbtn.listening{background:var(--red);color:#2b0603}
+  .micbtn.listening .dot{background:#fff;animation:pulse 1s infinite}
+  .transbtn{background:var(--amber);color:var(--amber-ink);border-radius:16px;font-size:18px;font-weight:900;padding:14px 8px;min-height:58px}
+  .clearbtn{background:#0c1628;border:1px solid var(--line);border-radius:16px;font-size:16px;color:var(--muted);padding:14px 16px;min-height:58px}
+  .listenbox{display:none;align-items:center;gap:12px;margin-top:12px;background:#0c1628;
+    border:1px solid rgba(255,107,94,.5);border-radius:14px;padding:12px 14px}
+  .listenbox.show{display:flex}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:30px;flex:none}
+  .bars span{width:5px;border-radius:3px;background:var(--red);height:8px}
+  .bars span{animation:barbounce .7s ease-in-out infinite}
+  .bars span:nth-child(2){animation-delay:.12s}.bars span:nth-child(3){animation-delay:.24s}
+  .bars span:nth-child(4){animation-delay:.36s}.bars span:nth-child(5){animation-delay:.48s}
+  @keyframes barbounce{0%,100%{height:7px}50%{height:28px}}
+  .interim{font-size:18px;line-height:1.5;color:#c7d4ee;word-break:break-word;min-height:27px}
+  .interim small{display:block;color:var(--faint);font-size:12px}
+  .result{margin-top:14px;background:#081020;border:1px solid rgba(246,183,60,.4);border-radius:16px;padding:16px}
+  .result .rlabel{font-size:13px;color:var(--amber);letter-spacing:.08em}
+  .result .rtext{font-size:32px;line-height:1.45;font-weight:800;margin:8px 0 2px;word-break:break-word;min-height:46px}
+  .result .rtext.empty{color:#5d6f92;font-size:20px;font-weight:500}
+  .result .rro{color:var(--muted);font-size:16px;margin-top:4px}
+  .result .rro:empty{display:none}
+  .normnote{color:var(--teal);font-size:14px;margin-top:6px;line-height:1.55}
+  .normnote:empty{display:none}
+  .rbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+  .speakbtn{background:var(--amber);color:var(--amber-ink);border-radius:14px;font-size:18px;font-weight:900;padding:13px 8px;min-height:54px}
+  .bigbtn{background:#fff;color:#101a2e;border-radius:14px;font-size:18px;font-weight:900;padding:13px 8px;min-height:54px}
+  .copybtn{background:#0c1628;border:1px solid var(--line);border-radius:14px;font-size:16px;color:var(--muted);padding:13px 16px;min-height:54px}
+  .speakbtn.playing{background:var(--red);color:#fff}
+  .num.playing{border-color:var(--red);box-shadow:0 0 0 2px rgba(255,107,94,.45) inset}
+
+  /* ---------- 常用句 / 数字 / 历史 ---------- */
+  section.block{margin-top:30px}
+  .sechead{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .sechead h2{font-size:22px;margin:0;font-weight:900}
+  .sechead p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}
+  .search{margin-top:14px;width:100%;background:#0c1628;border:1px solid var(--line);border-radius:14px;
+    color:var(--text);font-size:17px;padding:13px 16px;font-family:inherit}
+  .search::placeholder{color:#5d6f92}
+  .cats{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .cats button{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+    padding:9px 16px;font-size:16px;color:var(--muted);min-height:44px}
+  .cats button.active{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);font-weight:800}
+  .cats button.cat-emergency:not(.active){border-color:rgba(255,107,94,.55);color:#ffb3ab}
+  .grid{display:grid;grid-template-columns:1fr;gap:12px;margin-top:16px}
+  @media(min-width:640px){.grid{grid-template-columns:1fr 1fr}}
+  @media(min-width:980px){.grid{grid-template-columns:1fr 1fr 1fr}}
+  .phrase-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:15px 16px 13px;text-align:left;width:100%}
+  .phrase-card .cat{font-size:12px;color:var(--teal);letter-spacing:.1em}
+  .phrase-card.emergency .cat{color:var(--red)}
+  .phrase-card .zh{font-size:19px;font-weight:800;margin-top:5px;line-height:1.4}
+  .phrase-card .yue{font-size:16px;color:var(--amber);margin-top:3px;line-height:1.45;font-weight:700}
+  .phrase-card .th{font-size:23px;font-weight:700;line-height:1.5;margin-top:5px;color:#ffe1a3;word-break:break-word}
+  .phrase-card .ro{color:var(--muted);font-size:14.5px;margin-top:3px;line-height:1.45}
+  .phrase-card .cbtns{display:flex;gap:9px;margin-top:12px}
+  .phrase-card .cbtns button{flex:1;border-radius:11px;font-size:15.5px;font-weight:800;padding:10px 4px;min-height:46px}
+  .phrase-card .c-speak{background:rgba(246,183,60,.16);color:var(--amber);border:1px solid rgba(246,183,60,.5)}
+  .phrase-card .c-speak.playing{background:var(--red);color:#fff;border-color:var(--red)}
+  .phrase-card .c-yue{background:rgba(47,214,181,.13);color:var(--teal);border:1px solid rgba(47,214,181,.5)}
+  .phrase-card .c-yue.playing{background:var(--red);color:#fff;border-color:var(--red)}
+  .phrase-card .c-big{background:rgba(255,255,255,.08);color:var(--text);border:1px solid var(--line)}
+  .noresult{color:var(--muted);text-align:center;padding:28px 0;font-size:16px}
+  .nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-top:16px}
+  .num{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 8px;text-align:center}
+  .num .n{font-size:22px;font-weight:900;color:var(--amber)}
+  .num .w{font-size:19px;font-weight:700;margin-top:2px}
+  .num .r{font-size:13px;color:var(--muted);margin-top:1px}
+  .histhead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .histhead h2{font-size:22px;margin:0;font-weight:900}
+  .histhead span{color:var(--faint);font-size:13px}
+  .histhead button{margin-left:auto;color:var(--muted);border:1px solid var(--line);border-radius:999px;
+    padding:7px 15px;font-size:14px;background:var(--panel)}
+  .histlist{margin-top:14px;display:flex;flex-direction:column;gap:9px}
+  .histitem{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 15px;text-align:left;width:100%}
+  .histitem .hsrc{font-size:16px;color:var(--muted);line-height:1.45;word-break:break-word}
+  .histitem .hdst{font-size:19px;font-weight:700;line-height:1.5;margin-top:2px;word-break:break-word}
+  .histitem .hdir{font-size:12px;color:var(--teal)}
+  .hist-empty{color:var(--faint);font-size:15px;padding:6px 2px}
+  footer{margin-top:40px;border-top:1px solid var(--line);padding-top:16px;color:var(--faint);font-size:13.5px;line-height:1.8}
+
+  /* ---------- 大字模式 ---------- */
+  .overlay{position:fixed;inset:0;background:#fff;color:#0b1220;z-index:50;display:none;flex-direction:column;
+    padding:28px 24px calc(28px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));cursor:pointer}
+  .overlay.show{display:flex}
+  .overlay .osrc{font-size:19px;color:#5a6a88;text-align:center;line-height:1.5;word-break:break-word}
+  .overlay .omain{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;min-height:0}
+  .overlay .otext{font-weight:900;line-height:1.35;word-break:break-word;font-size:64px}
+  .overlay .otext.long{font-size:44px}
+  .overlay .otext.xlong{font-size:32px}
+  .overlay .oro{font-size:21px;color:#5a6a88;line-height:1.5}
+  .overlay .ostatus{font-size:15px;color:#8a5a00;min-height:22px}
+  .overlay .obtns{display:flex;gap:12px}
+  .overlay .obtns button{flex:1;border-radius:16px;font-size:19px;font-weight:900;padding:16px 8px;min-height:60px}
+  .overlay .o-speak{background:#f6b73c;color:#231600}
+  .overlay .o-speak.playing{background:#ff6b5e;color:#fff}
+  .overlay .o-close{background:#0b1220;color:#fff}
+  .overlay .ohint{text-align:center;color:#93a3bf;font-size:13px;margin-top:12px}
+
+  .toast{position:fixed;left:50%;bottom:calc(26px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    transform:translate(-50%,16px);background:#1d2c4e;color:var(--text);border:1px solid var(--line);
+    border-radius:16px;padding:12px 18px;font-size:15px;line-height:1.55;opacity:0;pointer-events:none;
+    transition:all .25s;z-index:60;width:max-content;max-width:min(92vw,520px);text-align:center;
+    box-shadow:0 14px 36px rgba(0,0,0,.45)}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media(max-width:480px){
+    main{padding:14px 12px 48px}
+    .lead h1{font-size:23px}
+    .tab{font-size:20px;padding:12px 6px 10px}
+    .tab small{font-size:12px}
+    .result .rtext{font-size:28px}
+    .actions{grid-template-columns:1.2fr 1fr auto}
+    .micbtn,.transbtn{font-size:16.5px}
+    .diag-btns button{font-size:16.5px}
+    .overlay .otext{font-size:54px}
+    .overlay .otext.long{font-size:38px}
+    .overlay .otext.xlong{font-size:28px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="lead">
+    <h1>中泰实时翻译</h1>
+    <p>双轨纠错 · 双接口校验 · 泰语和粤语分成两个入口，互不干扰。</p>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="模式切换">
+    <button class="tab active-thai" id="tabThai" type="button" role="tab" aria-selected="true" aria-controls="panelThai">
+      泰语模式<small>旁听泰语字幕 · 中文译泰语 · 常用句</small>
+    </button>
+    <button class="tab" id="tabYue" type="button" role="tab" aria-selected="false" aria-controls="panelYue">
+      粤语模式<small>讲广东话译泰语 · 泰语译回粤语</small>
+    </button>
+  </div>
+
+  <div class="sensbar" aria-label="识别灵敏度">
+    <div class="srow">
+      <span class="slabel">识别灵敏度</span>
+      <div class="sens-btns" role="group" aria-label="灵敏度三档">
+        <button type="button" data-sens="high" class="active">灵敏</button>
+        <button type="button" data-sens="balanced">均衡</button>
+        <button type="button" data-sens="quiet">抗噪</button>
+      </div>
+    </div>
+    <p class="sdesc" id="sensDesc">灵敏档：实时出字、短句快速断句、自动续听，草稿先出、纠错随后替换。安静、近距离时准确率尽量往 <b>90%</b> 靠；噪音、口音、离得远都会拉低，重要内容请用大字确认。</p>
+  </div>
+
+  <!-- ================= 泰语模式 ================= -->
+  <div class="panel" id="panelThai" role="tabpanel" aria-label="泰语模式">
+    <p class="panel-intro"><b>泰语模式</b>只管泰语：听别人说泰语用「旁听字幕」，自己要说话用「中文 → 泰语」，日常句子直接点常用句。粤语在上面右边入口。</p>
+
+    <div class="card-box diag">
+      <h2>先测一下：泰语出声和麦克风</h2>
+      <p class="sub">泰语没反应先点这两个按钮，结果会写在下面灰框里，一步步告诉你卡在哪。</p>
+      <div class="diag-btns">
+        <button id="testTtsBtn" type="button">测试泰语朗读</button>
+        <button id="testMicBtn" type="button">测试麦克风</button>
+      </div>
+      <div class="statusbox" id="diagStatus" aria-live="polite">还没测试。点「测试泰语朗读」听有没有泰语声音；点「测试麦克风」看这台手机支不支持语音识别、麦克风权限开没开。</div>
+    </div>
+
+    <div class="card-box listen-box">
+      <h2>旁听字幕 · 听懂他们在聊什么</h2>
+      <p class="sub">别人在说泰语时打开，手机放桌上靠近说话的人，中文翻译像字幕一样一句句滚出来，最新一句在最下面。草稿先出、纠错后替换，置信度低的句子会高亮。环境越嘈杂、离得越远越不准，重要内容请当面确认；也请尊重他人隐私，只在对方知情或公开场合使用。</p>
+      <div class="mic-help" id="micHelpThai">
+        <button class="mic-help-toggle" type="button" aria-expanded="false" aria-controls="micHelpThaiBody">
+          <span>麦克风用不了？用 Chrome 打开就能旁听</span><span class="chev" aria-hidden="true">▾</span>
+        </button>
+        <div class="mic-help-body" id="micHelpThaiBody" hidden>
+          <p>App 内置浏览器经常拿不到麦克风权限，这不是手机坏了。换到 Chrome 打开，三步就行：</p>
+          <ol>
+            <li><b>用 Chrome 打开本页：</b>点 App 右上角的菜单或分享按钮，选「复制链接」或「在浏览器中打开」；如果复制的是链接，打开 Chrome 粘贴到地址栏进入。</li>
+            <li><b>允许麦克风权限：</b>Chrome 弹出权限请求时点「允许」；没弹或点错了，去手机「设置 → 应用 → Chrome → 权限 → 麦克风」改成允许。</li>
+            <li><b>点「开始旁听泰语」：</b>回到泰语模式点绿色大按钮，状态框显示「麦克风已打开」就成功了，字幕会自动滚出来。</li>
+          </ol>
+          <p class="mic-help-fallback"><b>实在打不开也别急：</b>直接在聊天里把语音发给贾维斯，我帮你翻译；打字翻译和常用句朗读在这个页面里照样能用。</p>
+        </div>
+      </div>
+      <button class="big-start" id="listenStart" type="button">开始旁听泰语</button>
+      <div class="meter" aria-label="麦克风音量电平">
+        <span class="mlabel">麦克风电平</span>
+        <div class="level-track"><div class="level-fill"></div></div>
+        <span class="level-num">—</span><span class="level-hint">开始旁听后显示</span>
+      </div>
+      <div class="listen-controls">
+        <button id="listenClear" type="button">清空字幕</button>
+        <button id="listenFontDown" type="button" aria-label="字号减小">A−</button>
+        <button id="listenFontUp" type="button" aria-label="字号放大">A＋ 放大</button>
+        <button id="listenCopy" type="button">复制记录</button>
+      </div>
+      <div class="statusbox" id="listenStatus" aria-live="polite">还没开始。点上面绿色大按钮「开始旁听泰语」，允许麦克风后就会持续聆听；每一步状态都会显示在这里。</div>
+      <div class="substream fs2" id="subStream">
+        <div class="sub-empty" id="subEmpty">字幕会出现在这里。<br>先灰字显示正在听到的泰语，断句后自动翻译成中文。</div>
+        <div class="sub-interim" id="subInterim" hidden>
+          <div class="ith thai" id="interimTh"></div>
+          <div class="izh" id="interimZh"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card-box">
+      <h2>中文 → 泰语</h2>
+      <div class="fixed-dir">我说中文 → 泰语译文<small>打字或点「说中文」，译文可朗读、可大字给对方看</small></div>
+      <div class="inputwrap">
+        <label><span>输入中文</span><span id="tCharCount"></span></label>
+        <textarea id="tInput" rows="2" maxlength="500" placeholder="例如：我想去博仁大学，多少钱？"></textarea>
+      </div>
+      <div class="quickchips" id="tChips"></div>
+      <div class="actions">
+        <button class="micbtn" id="tMicBtn" type="button"><span class="dot"></span><span id="tMicLabel">说中文</span></button>
+        <button class="transbtn" id="tTransBtn" type="button">立即翻译</button>
+        <button class="clearbtn" id="tClearBtn" type="button">清空</button>
+      </div>
+      <div class="listenbox" id="tListenBox">
+        <div class="bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="interim"><small>正在听，实时出字（草稿先出，纠错后自动替换）</small><span id="tInterimText">…</span></div>
+        <div class="meter"><span class="mlabel">电平</span><div class="level-track"><div class="level-fill"></div></div><span class="level-num">—</span><span class="level-hint"></span></div>
+      </div>
+      <div class="statusbox" id="tStatus" aria-live="polite">打字后自动翻译，也可以点「说中文」语音输入。</div>
+      <div class="result">
+        <div class="rlabel">泰语译文</div>
+        <div class="rtext thai empty" id="tResultText">译文会出现在这里</div>
+        <div class="rro" id="tResultRo"></div>
+        <div class="fixnote" id="tFixNote"></div>
+        <div class="verifynote" id="tVerifyNote"></div>
+        <div class="rbtns">
+          <button class="speakbtn" id="tSpeakBtn" type="button">朗读泰语</button>
+          <button class="bigbtn" id="tBigBtn" type="button">大字展示</button>
+          <button class="copybtn" id="tCopyBtn" type="button">复制泰语译文</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="block" aria-label="泰语常用句">
+      <div class="sechead">
+        <h2>泰语常用句 · 点选即说</h2>
+        <p>离线可用，不用打字。点卡片填入翻译框，点按钮直接朗读或大字展示。</p>
+      </div>
+      <input class="search" id="tPhraseSearch" type="search" placeholder="搜常用句：试试「空调」「多少钱」「作业」">
+      <div class="cats" id="tCats"></div>
+      <div class="grid" id="tPhraseGrid"></div>
+      <p class="noresult" id="tNoResult" hidden>没找到这句，换个关键词，或直接在上面打字翻译。</p>
+    </section>
+
+    <section class="block" aria-label="泰语数字速查">
+      <div class="sechead">
+        <h2>数字速查 · 听报价用</h2>
+        <p>点任意数字听泰语发音。</p>
+      </div>
+      <div class="nums" id="nums"></div>
+    </section>
+
+    <section class="block" aria-label="泰语模式翻译记录">
+      <div class="histhead">
+        <h2>翻译记录</h2>
+        <span>泰语模式本次打开期间保留最近 20 条</span>
+        <button id="tClearHist" type="button">清空记录</button>
+      </div>
+      <div class="histlist" id="tHistList"></div>
+    </section>
+  </div>
+
+  <!-- ================= 粤语模式 ================= -->
+  <div class="panel" id="panelYue" role="tabpanel" aria-label="粤语模式" hidden>
+    <p class="panel-intro"><b>粤语模式</b>只管广东话：讲粤语译成泰语给对方听，对方说泰语译回粤语说法、粤语朗读。泰语旁听和中文翻译在上面左边入口。</p>
+
+    <div class="card-box">
+      <h2>粤语 ⇄ 泰语</h2>
+      <div class="dirbar" role="group" aria-label="粤语翻译方向">
+        <button class="dirbtn active" id="yDirYueTh" type="button">粤语 → 泰语<small>我讲广东话，对方听泰语</small></button>
+        <button class="swapbtn" id="ySwapBtn" type="button" aria-label="交换方向">⇄</button>
+        <button class="dirbtn" id="yDirThYue" type="button">泰语 → 粤语<small>对方讲泰语，我听粤语</small></button>
+      </div>
+      <div class="mic-help" id="micHelpYue">
+        <button class="mic-help-toggle" type="button" aria-expanded="false" aria-controls="micHelpYueBody">
+          <span>麦克风用不了？用 Chrome 打开就能讲粤语</span><span class="chev" aria-hidden="true">▾</span>
+        </button>
+        <div class="mic-help-body" id="micHelpYueBody" hidden>
+          <p>App 内置浏览器经常拿不到麦克风权限，这不是手机坏了。换到 Chrome 打开，三步就行：</p>
+          <ol>
+            <li><b>用 Chrome 打开本页：</b>点 App 右上角的菜单或分享按钮，选「复制链接」或「在浏览器中打开」；如果复制的是链接，打开 Chrome 粘贴到地址栏进入。</li>
+            <li><b>允许麦克风权限：</b>Chrome 弹出权限请求时点「允许」；没弹或点错了，去手机「设置 → 应用 → Chrome → 权限 → 麦克风」改成允许。</li>
+            <li><b>点说话按钮：</b>回到粤语模式点「说粤语」（或「说泰语」），状态框显示「麦克风已打开」就成功了，说完自动翻译。</li>
+          </ol>
+          <p class="mic-help-fallback"><b>实在打不开也别急：</b>直接在聊天里把语音发给贾维斯，我帮你翻译；打字翻译和常用句朗读在这个页面里照样能用。</p>
+        </div>
+      </div>
+      <div class="inputwrap">
+        <label><span id="yInputLabel">输入粤语（打字或点说话）</span><span id="yCharCount"></span></label>
+        <textarea id="yInput" rows="2" maxlength="500" placeholder="例如：唔该，去博仁大学几多钱？"></textarea>
+      </div>
+      <div class="quickchips" id="yChips"></div>
+      <div class="actions">
+        <button class="micbtn" id="yMicBtn" type="button"><span class="dot"></span><span id="yMicLabel">说粤语</span></button>
+        <button class="transbtn" id="yTransBtn" type="button">立即翻译</button>
+        <button class="clearbtn" id="yClearBtn" type="button">清空</button>
+      </div>
+      <div class="listenbox" id="yListenBox">
+        <div class="bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="interim"><small>正在听，实时出字（草稿先出，纠错后自动替换）</small><span id="yInterimText">…</span></div>
+        <div class="meter"><span class="mlabel">电平</span><div class="level-track"><div class="level-fill"></div></div><span class="level-num">—</span><span class="level-hint"></span></div>
+      </div>
+      <div class="statusbox" id="yStatus" aria-live="polite">讲广东话或打字都得，口语词会自动转书面语再翻译，更准。</div>
+      <div class="result">
+        <div class="rlabel" id="yResultLabel">泰语译文</div>
+        <div class="rtext thai empty" id="yResultText">译文会出现在这里</div>
+        <div class="rro" id="yResultRo"></div>
+        <div class="fixnote" id="yFixNote"></div>
+        <div class="verifynote" id="yVerifyNote"></div>
+        <div class="normnote" id="yNormNote"></div>
+        <div class="rbtns">
+          <button class="speakbtn" id="ySpeakBtn" type="button">朗读泰语</button>
+          <button class="bigbtn" id="yBigBtn" type="button">大字展示</button>
+          <button class="copybtn" id="yCopyBtn" type="button">复制译文</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="block" aria-label="粤语常用句">
+      <div class="sechead">
+        <h2>粤语常用句 · 点选即说</h2>
+        <p>每句有粤语说法和泰语译文，离线可用。可以朗读泰语，也可以朗读粤语对照。</p>
+      </div>
+      <input class="search" id="yPhraseSearch" type="search" placeholder="搜常用句：试试「几多钱」「埋单」「空调」">
+      <div class="cats" id="yCats"></div>
+      <div class="grid" id="yPhraseGrid"></div>
+      <p class="noresult" id="yNoResult" hidden>没找到这句，换个关键词，或直接在上面打字翻译。</p>
+    </section>
+
+    <section class="block" aria-label="粤语模式翻译记录">
+      <div class="histhead">
+        <h2>翻译记录</h2>
+        <span>粤语模式本次打开期间保留最近 20 条</span>
+        <button id="yClearHist" type="button">清空记录</button>
+      </div>
+      <div class="histlist" id="yHistList"></div>
+    </section>
+  </div>
+
+  <footer>
+    <p>泰语没反应时这样排查：先在泰语模式点「测试泰语朗读」确认能出声（记得开媒体音量、联网），再点「测试麦克风」看识别支持和权限。语音识别取决于手机浏览器：安卓用 Chrome 打开成功率最高，App 内置浏览器（WebView）常常不支持泰语识别或拿不到麦克风权限，这时改打字、点常用句，或按旁听区展开的三步用 Chrome 打开。麦克风权限被拒时，去手机「设置 → 应用 → 浏览器 → 权限 → 麦克风」改成允许，再回来重试。</p>
+    <p>识别走双轨：快速通道实时出草稿，纠错通道用上下文和校园热词（博仁大学、教育管理、宿舍、KE662 等课程代码）修正同音近音错误、恢复标点、格式化数字、去掉填充词但保留否定词，纠错后自动替换并标注「已纠错」；置信度低的句子会高亮提示大字确认。翻译走双接口交叉校验再回译校验，不一致时会在译文下提示。准确率目标是安静、近距离、语速适中时尽量往 90% 靠，不作保证：噪音、口音、距离、网络都会拉低准确率。需要联网；常用句和数字离线可用。泰语朗读优先在线语音，连不上自动切换手机自带语音。医疗、法律、合同等场合请找真人核对。旁听字幕和翻译记录只保留在本次打开期间。常用句句尾「ครับ (khrap)」是男性礼貌用语，罗马音译只作参考，发音以朗读为准。</p>
+  </footer>
+</main>
+
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="大字展示">
+  <div class="osrc" id="overlaySrc"></div>
+  <div class="omain">
+    <div class="otext thai" id="overlayText"></div>
+    <div class="oro" id="overlayRo"></div>
+    <div class="ostatus" id="overlayStatus" aria-live="polite"></div>
+  </div>
+  <div class="obtns">
+    <button class="o-speak" id="overlaySpeak" type="button">朗读</button>
+    <button class="o-close" id="overlayClose" type="button">关闭</button>
+  </div>
+  <div class="ohint">点屏幕任意处退出</div>
+</div>
+
+<div class="toast" id="toast" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var CATS = [
+    {id:"all", name:"全部"},
+    {id:"greet", name:"打招呼"},
+    {id:"dorm", name:"宿舍生活"},
+    {id:"food", name:"吃饭点餐"},
+    {id:"traffic", name:"交通出行"},
+    {id:"campus", name:"校园学习"},
+    {id:"shop", name:"购物砍价"},
+    {id:"emergency", name:"紧急求助"}
+  ];
+  var CATNAME = {};
+  CATS.forEach(function(c){ CATNAME[c.id]=c.name; });
+  var PHRASES = [
+    // 打招呼
+    {c:"greet",zh:"你好",th:"สวัสดีครับ",ro:"sa-wat-dee khrap"},
+    {c:"greet",zh:"谢谢",th:"ขอบคุณครับ",ro:"khop-khun khrap"},
+    {c:"greet",zh:"对不起 / 不好意思",th:"ขอโทษครับ",ro:"kho-thot khrap"},
+    {c:"greet",zh:"没关系",th:"ไม่เป็นไรครับ",ro:"mai pen rai khrap"},
+    {c:"greet",zh:"我是中国人，来自中国",th:"ผมเป็นคนจีน มาจากประเทศจีนครับ",ro:"phom pen khon Jeen, ma jak prathet Jeen khrap"},
+    {c:"greet",zh:"我不会说泰语",th:"ผมพูดภาษาไทยไม่ได้ครับ",ro:"phom phut pha-sa Thai mai dai khrap"},
+    {c:"greet",zh:"请说慢一点",th:"พูดช้า ๆ หน่อยครับ",ro:"phut cha-cha noi khrap"},
+    {c:"greet",zh:"请再说一遍",th:"พูดอีกครั้งได้ไหมครับ",ro:"phut eek khrang dai mai khrap"},
+    {c:"greet",zh:"你会说中文或英文吗？",th:"คุณพูดภาษาจีนหรือภาษาอังกฤษได้ไหมครับ",ro:"khun phut pha-sa Jeen rue pha-sa Ang-grit dai mai khrap"},
+    {c:"greet",zh:"再见",th:"ลาก่อนครับ",ro:"la-kon khrap"},
+    // 宿舍生活
+    {c:"dorm",zh:"我住在 DPU4 宿舍",th:"ผมพักอยู่ที่หอพัก DPU4 ครับ",ro:"phom phak yu tee ho-phak DPU4 khrap"},
+    {c:"dorm",zh:"房间没有热水",th:"ห้องของผมไม่มีน้ำร้อนครับ",ro:"hong khong phom mai mee nam ron khrap"},
+    {c:"dorm",zh:"空调坏了",th:"แอร์เสียครับ",ro:"air sia khrap"},
+    {c:"dorm",zh:"空调不凉",th:"แอร์ไม่เย็นครับ",ro:"air mai yen khrap"},
+    {c:"dorm",zh:"我忘带钥匙了",th:"ผมลืมกุญแจครับ",ro:"phom luem gun-jae khrap"},
+    {c:"dorm",zh:"请帮我开门",th:"ช่วยเปิดประตูให้ผมหน่อยครับ",ro:"chuay poet pra-tu hai phom noi khrap"},
+    {c:"dorm",zh:"我来交房租",th:"ผมมาจ่ายค่าเช่าห้องครับ",ro:"phom ma jai kha chao hong khrap"},
+    {c:"dorm",zh:"水龙头漏水",th:"ก๊อกน้ำรั่วครับ",ro:"gok nam rua khrap"},
+    {c:"dorm",zh:"灯不亮了",th:"ไฟไม่ติดครับ",ro:"fai mai tit khrap"},
+    {c:"dorm",zh:"Wi-Fi 密码是多少？",th:"รหัสไวไฟคืออะไรครับ",ro:"ra-hat Wi-Fi khue a-rai khrap"},
+    {c:"dorm",zh:"请打扫房间",th:"ช่วยทำความสะอาดห้องหน่อยครับ",ro:"chuay tham khwam sa-at hong noi khrap"},
+    // 吃饭点餐
+    {c:"food",zh:"不要辣",th:"ไม่เผ็ดครับ",ro:"mai phet khrap"},
+    {c:"food",zh:"少放一点辣",th:"เผ็ดน้อย ๆ ครับ",ro:"phet noi-noi khrap"},
+    {c:"food",zh:"多少钱？",th:"เท่าไหร่ครับ",ro:"thao-rai khrap"},
+    {c:"food",zh:"我要这个",th:"เอาอันนี้ครับ",ro:"ao an-nee khrap"},
+    {c:"food",zh:"打包带走",th:"ใส่ถุงกลับบ้านครับ",ro:"sai thung klap ban khrap"},
+    {c:"food",zh:"不要香菜",th:"ไม่ใส่ผักชีครับ",ro:"mai sai phak-chee khrap"},
+    {c:"food",zh:"我不吃猪肉",th:"ผมไม่กินหมูครับ",ro:"phom mai gin moo khrap"},
+    {c:"food",zh:"有菜单吗？",th:"มีเมนูไหมครับ",ro:"mee menu mai khrap"},
+    {c:"food",zh:"一杯冰水",th:"น้ำเปล่าเย็นหนึ่งแก้วครับ",ro:"nam plao yen nueng gaew khrap"},
+    {c:"food",zh:"结账",th:"เช็คบิลครับ",ro:"check bin khrap"},
+    {c:"food",zh:"太好吃了",th:"อร่อยมากครับ",ro:"a-roi mak khrap"},
+    // 交通出行
+    {c:"traffic",zh:"去博仁大学",th:"ไปมหาวิทยาลัยธุรกิจบัณฑิตย์ครับ",ro:"pai maha-wit-tha-ya-lai Thurakit Bandit khrap"},
+    {c:"traffic",zh:"我想去博仁大学",th:"ผมอยากไปมหาวิทยาลัยธุรกิจบัณฑิตย์ครับ",ro:"phom yak pai maha-wit-tha-ya-lai Thurakit Bandit khrap"},
+    {c:"traffic",zh:"请打表",th:"เปิดมิเตอร์ด้วยครับ",ro:"poet mi-toe duay khrap"},
+    {c:"traffic",zh:"在这里停车",th:"จอดตรงนี้ครับ",ro:"jot trong-nee khrap"},
+    {c:"traffic",zh:"我要去这个地址",th:"ผมจะไปตามที่อยู่นี้ครับ",ro:"phom ja pai tam tee-yu nee khrap"},
+    {c:"traffic",zh:"开慢一点",th:"ขับช้า ๆ หน่อยครับ",ro:"khap cha-cha noi khrap"},
+    {c:"traffic",zh:"左转",th:"เลี้ยวซ้ายครับ",ro:"liao sai khrap"},
+    {c:"traffic",zh:"右转",th:"เลี้ยวขวาครับ",ro:"liao khwa khrap"},
+    {c:"traffic",zh:"直走",th:"ตรงไปครับ",ro:"trong pai khrap"},
+    {c:"traffic",zh:"最近的轻轨站 / 地铁站在哪？",th:"สถานีรถไฟฟ้าที่ใกล้ที่สุดอยู่ที่ไหนครับ",ro:"sa-tha-nee rot fai-fa tee glai tee-sut yu tee-nai khrap"},
+    {c:"traffic",zh:"我要在下一站下车",th:"ผมจะลงป้ายหน้าครับ",ro:"phom ja long pai na khrap"},
+    // 校园学习
+    {c:"campus",zh:"教室在哪里？",th:"ห้องเรียนอยู่ที่ไหนครับ",ro:"hong-rian yu tee-nai khrap"},
+    {c:"campus",zh:"我是教育管理硕士研究生",th:"ผมเป็นนักศึกษาปริญญาโท สาขาการบริหารการศึกษาครับ",ro:"phom pen nak-suek-sa pa-rin-ya-tho, sa-kha kan bo-ri-han kan suek-sa khrap"},
+    {c:"campus",zh:"我想找老师",th:"ผมต้องการพบอาจารย์ครับ",ro:"phom tong-kan phop a-jan khrap"},
+    {c:"campus",zh:"我来交作业",th:"ผมมาส่งการบ้านครับ",ro:"phom ma song kan-ban khrap"},
+    {c:"campus",zh:"作业什么时候截止？",th:"การบ้านส่งเมื่อไหร่ครับ",ro:"kan-ban song muea-rai khrap"},
+    {c:"campus",zh:"我听不懂",th:"ผมฟังไม่เข้าใจครับ",ro:"phom fang mai khao-jai khrap"},
+    {c:"campus",zh:"请写下来给我看",th:"เขียนให้ผมหน่อยได้ไหมครับ",ro:"khian hai phom noi dai mai khrap"},
+    {c:"campus",zh:"图书馆在哪里？",th:"ห้องสมุดอยู่ที่ไหนครับ",ro:"hong sa-mut yu tee-nai khrap"},
+    {c:"campus",zh:"今天有课吗？",th:"วันนี้มีเรียนไหมครับ",ro:"wan-nee mee rian mai khrap"},
+    {c:"campus",zh:"对不起，我迟到了",th:"ขอโทษครับ ผมมาสาย",ro:"kho-thot khrap, phom ma sai"},
+    // 购物砍价
+    {c:"shop",zh:"太贵了",th:"แพงไปครับ",ro:"phaeng pai khrap"},
+    {c:"shop",zh:"便宜一点可以吗？",th:"ลดหน่อยได้ไหมครับ",ro:"lot noi dai mai khrap"},
+    {c:"shop",zh:"最低多少钱？",th:"ราคาสุดท้ายเท่าไหร่ครับ",ro:"ra-kha sut-thai thao-rai khrap"},
+    {c:"shop",zh:"我只是看看",th:"ผมขอดูก่อนครับ",ro:"phom kho du gon khrap"},
+    {c:"shop",zh:"有大一号的吗？",th:"มีไซซ์ใหญ่กว่านี้ไหมครับ",ro:"mee size yai gwa nee mai khrap"},
+    {c:"shop",zh:"可以刷卡吗？",th:"จ่ายด้วยบัตรได้ไหมครับ",ro:"jai duay bat dai mai khrap"},
+    {c:"shop",zh:"可以扫码支付吗？",th:"สแกนจ่ายได้ไหมครับ",ro:"sa-gaen jai dai mai khrap"},
+    {c:"shop",zh:"我要买这个",th:"ผมจะซื้ออันนี้ครับ",ro:"phom ja sue an-nee khrap"},
+    {c:"shop",zh:"有收据吗？",th:"มีใบเสร็จไหมครับ",ro:"mee bai-set mai khrap"},
+    // 紧急求助
+    {c:"emergency",zh:"救命！",th:"ช่วยด้วยครับ",ro:"chuay duay khrap"},
+    {c:"emergency",zh:"请叫救护车",th:"เรียกรถพยาบาลให้หน่อยครับ",ro:"riak rot pha-ya-ban hai noi khrap"},
+    {c:"emergency",zh:"请报警",th:"เรียกตำรวจให้หน่อยครับ",ro:"riak tam-ruat hai noi khrap"},
+    {c:"emergency",zh:"我迷路了",th:"ผมหลงทางครับ",ro:"phom long thang khrap"},
+    {c:"emergency",zh:"我不舒服",th:"ผมไม่สบายครับ",ro:"phom mai sa-bai khrap"},
+    {c:"emergency",zh:"我肚子疼",th:"ผมปวดท้องครับ",ro:"phom puat thong khrap"},
+    {c:"emergency",zh:"最近的医院在哪里？",th:"โรงพยาบาลที่ใกล้ที่สุดอยู่ที่ไหนครับ",ro:"rong pha-ya-ban tee glai tee-sut yu tee-nai khrap"},
+    {c:"emergency",zh:"我的护照丢了",th:"หนังสือเดินทางของผมหายครับ",ro:"nang-sue doen-thang khong phom hai khrap"},
+    {c:"emergency",zh:"请联系中国大使馆",th:"ช่วยติดต่อสถานทูตจีนให้หน่อยครับ",ro:"chuay tit-to sa-than-thut Jeen hai noi khrap"},
+    {c:"emergency",zh:"这是紧急情况",th:"นี่เป็นเหตุฉุกเฉินครับ",ro:"nee pen het chuk-choen khrap"}
+  ];
+  var NUMS = [
+    {n:"0",w:"ศูนย์",r:"sun"},{n:"1",w:"หนึ่ง",r:"nueng"},{n:"2",w:"สอง",r:"song"},
+    {n:"3",w:"สาม",r:"sam"},{n:"4",w:"สี่",r:"see"},{n:"5",w:"ห้า",r:"ha"},
+    {n:"6",w:"หก",r:"hok"},{n:"7",w:"เจ็ด",r:"jet"},{n:"8",w:"แปด",r:"paet"},
+    {n:"9",w:"เก้า",r:"gao"},{n:"10",w:"สิบ",r:"sip"},{n:"20",w:"ยี่สิบ",r:"yee-sip"},
+    {n:"50",w:"ห้าสิบ",r:"ha-sip"},{n:"100",w:"หนึ่งร้อย",r:"nueng roi"},
+    {n:"500",w:"ห้าร้อย",r:"ha roi"},{n:"1000",w:"หนึ่งพัน",r:"nueng phan"}
+  ];
+  var YUE_TO_WRITTEN = [
+    ["关系","关系"],["饮料","饮料"],["食物","食物"],["返回","返回"],["平安","平安"],["平时","平时"],["公平","公平"],["水平","水平"],["至少","至少"],["返工","上班"],["食饭","吃饭"],["饮水","喝水"],["饮茶","喝茶"],["好平","很便宜"],["唔平","不便宜"],["唔该晒","非常感谢"],["唔该你","麻烦你"],["唔该","谢谢"],["多谢晒","非常感谢"],
+    ["几多钱","多少钱"],["几多","多少"],["边度","哪里"],["边个","哪个"],["边位","哪位"],
+    ["去边","去哪里"],["点解","为什么"],["点样","怎么样"],["点算","怎么办"],["乜嘢","什么"],["咩嘢","什么"],["咩","什么"],
+    ["而家","现在"],["听日","明天"],["琴日","昨天"],["今日","今天"],["今晚","今晚"],["听朝","明早"],
+    ["呢度","这里"],["嗰度","那里"],["呢个","这个"],["嗰个","那个"],["呢啲","这些"],["嗰啲","那些"],["啲","一些"],
+    ["我哋","我们"],["你哋","你们"],["佢哋","他们"],["佢","他"],
+    ["唔系","不是"],["唔好","不要"],["唔使","不用"],["唔知","不知道"],["唔明","不明白"],["听唔明","听不懂"],["唔识","不会"],["唔会","不会"],["唔想","不想"],["唔舒服","不舒服"],
+    ["有冇","有没有"],["得唔得","可以吗"],["好唔好","好不好"],["系唔系","是不是"],["知唔知","知不知道"],
+    ["冇","没有"],["系","是"],["嘅","的"],["咗","了"],["喺","在"],["嚟","来"],["俾","给"],
+    ["饮","喝"],["食","吃"],["返去","回去"],["返嚟","回来"],["返","回"],["讲","说"],["睇","看"],["揾","找"],["攞","拿"],["拎走","带走"],["拎","拿"],
+    ["埋单","结账"],["洗手间","洗手间"],["厕所","厕所"],["出面","外面"],["入面","里面"],["上面","上面"],["下面","下面"],
+    ["仲有","还有"],["仲","还"],["都系","也是"],["真系","真是"],["好贵","很贵"],["太贵","太贵"],["平啲","便宜一点"],
+    ["唔辣","不要辣"],["唔好辣","不要辣"],["辣唔辣","辣不辣"],["打包","打包"],
+    ["帮我","帮我"],["帮下手","帮一下忙"],["唔好意思","不好意思"],["对唔住","对不起"],
+    ["机场","机场"],["酒店","酒店"],["宿舍","宿舍"],["学校","学校"],["大学","大学"],
+    ["唔","不"],["咁","这么"],["噉","这样"],["先至","才"],["谂","想"],["觉得","觉得"],["钟意","喜欢"],["唔钟意","不喜欢"],
+    ["几时","什么时候"],["边阵","什么时候"],["一阵","一会儿"],["等阵","等一会儿"],["快啲","快一点"],["慢啲","慢一点"],["大声啲","大声一点"]
+  ];
+  var WRITTEN_TO_YUE = [
+    ["关系","关系"],["的士","的士"],["目的","目的"],["的确","的确"],["了解","了解"],["存在","存在"],["在乎","在乎"],["未来","未来"],["来自","来自"],["从来","从来"],["不过","不过"],["还有","仲有"],["还是","定系"],["还要","仲要"],["还没","仲未"],["非常感谢","唔该晒"],["麻烦你","唔该你"],["谢谢","唔该"],["多少钱","几多钱"],["多少","几多"],
+    ["哪里","边度"],["哪个","边个"],["为什么","点解"],["怎么样","点样"],["什么","乜嘢"],
+    ["现在","而家"],["明天","听日"],["昨天","琴日"],["今天","今日"],
+    ["这里","呢度"],["那里","嗰度"],["这个","呢个"],["那个","嗰个"],["这些","呢啲"],["那些","嗰啲"],
+    ["我们","我哋"],["你们","你哋"],["他们","佢哋"],["她们","佢哋"],
+    ["不是","唔系"],["不要","唔好"],["不用","唔使"],["不知道","唔知"],["不明白","唔明"],["听不懂","听唔明"],["不会","唔会"],["不想","唔想"],["不舒服","唔舒服"],
+    ["有没有","有冇"],["可以吗","得唔得"],["好不好","好唔好"],["是不是","系唔系"],
+    ["没有","冇"],["结账","埋单"],["带走","拎走"],["便宜一点","平啲"],["对不起","对唔住"],
+    ["什么时候","几时"],["一会儿","一阵"],["快一点","快啲"],["慢一点","慢啲"],["一点","啲"],["一些","啲"],
+    ["喜欢","钟意"],["回去","返去"],["回来","返嚟"],
+    ["他","佢"],["她","佢"],["是","系"],["的","嘅"],["了","咗"],["在","喺"],["来","嚟"],["给","俾"],
+    ["喝","饮"],["吃","食"],["说","讲"],["看","睇"],["找","揾"],["拿","攞"],["还","仲"],["不","唔"]
+  ];
+
+  var $ = function(id){ return document.getElementById(id); };
+  function esc(s){
+    return String(s).replace(/[&<>"']/g, function(ch){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
+    });
+  }
+  function toast(msg, ms){
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function(){ t.classList.remove("show"); }, ms || 2400);
+  }
+  function setBox(id, msg, kind){
+    var el = $(id);
+    el.textContent = msg;
+    el.className = "statusbox" + (kind ? " " + kind : "");
+  }
+  function setBoxHtml(id, html, kind){
+    var el = $(id);
+    el.innerHTML = html;
+    el.className = "statusbox" + (kind ? " " + kind : "");
+  }
+
+  /* ================= 朗读（多路在线语音 + 手机自带语音兜底） =================
+     泰语/中文优先有道语音（国内可连），再试 Google，最后手机自带语音合成；
+     粤语试 Google yue / zh-HK，再手机自带。每路 6 秒没出声自动切下一路，
+     全程通过 statusCb 把状态写到界面上，点了不会没反应。 */
+  var voices = [];
+  function loadVoices(){ try{ voices = window.speechSynthesis.getVoices() || []; }catch(e){ voices = []; } }
+  if ("speechSynthesis" in window){ loadVoices(); window.speechSynthesis.onvoiceschanged = loadVoices; }
+
+  var speakState = { token:0, audio:null, btn:null, origLabel:null, active:false, statusCb:null, timer:null };
+
+  function langName(lang){
+    return lang === "th-TH" ? "泰语" : (lang === "yue-Hant-HK" ? "粤语" : "中文");
+  }
+  function ttsUrls(text, lang){
+    var q = encodeURIComponent(text);
+    if (lang === "th-TH") return [
+      "https://dict.youdao.com/dictvoice?audio=" + q + "&le=th",
+      "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=th&q=" + q
+    ];
+    if (lang === "yue-Hant-HK") return [
+      "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=yue&q=" + q,
+      "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=zh-HK&q=" + q
+    ];
+    return [
+      "https://dict.youdao.com/dictvoice?audio=" + q + "&le=zh",
+      "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=zh-CN&q=" + q
+    ];
+  }
+  function splitForTTS(text){
+    var clean = String(text).replace(/\s+/g, " ").trim();
+    if (clean.length <= 120) return [clean];
+    var parts = clean.match(/[^。！？!?；;…\n]+[。！？!?；;…]*/g) || [clean];
+    var chunks = [], cur = "";
+    function pushHard(s){
+      while (s.length > 120){
+        var cut = s.lastIndexOf(" ", 120);
+        if (cut < 60) cut = 120;
+        chunks.push(s.slice(0, cut).trim());
+        s = s.slice(cut).trim();
+      }
+      return s;
+    }
+    parts.forEach(function(p){
+      p = p.trim();
+      if (!p) return;
+      if ((cur + p).length <= 120){ cur += p; return; }
+      if (cur) chunks.push(cur);
+      cur = p.length > 120 ? pushHard(p) : p;
+    });
+    if (cur) chunks.push(cur);
+    return chunks.filter(function(c){ return c; });
+  }
+  function setBtnPlaying(btn, playing){
+    if (!btn) return;
+    btn.classList.toggle("playing", playing);
+    btn.setAttribute("aria-pressed", playing ? "true" : "false");
+    if (btn.classList.contains("num")) return;
+    if (playing){
+      if (speakState.origLabel === null) speakState.origLabel = btn.textContent;
+      btn.textContent = "停止朗读";
+    } else if (speakState.origLabel !== null){
+      btn.textContent = speakState.origLabel;
+      speakState.origLabel = null;
+    }
+  }
+  function finishSpeak(token, msg, kind){
+    if (token !== speakState.token) return;
+    clearTimeout(speakState.timer);
+    speakState.active = false;
+    speakState.audio = null;
+    setBtnPlaying(speakState.btn, false);
+    speakState.btn = null;
+    if (msg && speakState.statusCb) speakState.statusCb(msg, kind);
+    speakState.statusCb = null;
+  }
+  function stopSpeak(){
+    var was = speakState.active;
+    speakState.token++;
+    clearTimeout(speakState.timer);
+    if (speakState.audio){
+      try{ speakState.audio.pause(); speakState.audio.removeAttribute("src"); speakState.audio.load(); }catch(e){}
+      speakState.audio = null;
+    }
+    if ("speechSynthesis" in window){ try{ window.speechSynthesis.cancel(); }catch(e){} }
+    speakState.active = false;
+    setBtnPlaying(speakState.btn, false);
+    speakState.btn = null;
+    speakState.statusCb = null;
+    return was;
+  }
+  function speak(text, lang, btn, statusCb){
+    if (!text){
+      if (statusCb) statusCb("还没有可朗读的内容，先翻译一句或点一句常用句。", "err");
+      toast("还没有可朗读的内容");
+      return;
+    }
+    if (speakState.active && btn && speakState.btn === btn){
+      var cb = speakState.statusCb;
+      stopSpeak();
+      if (cb) cb("已停止朗读。", "ok");
+      toast("已停止朗读");
+      return;
+    }
+    stopSpeak();
+    var token = ++speakState.token;
+    speakState.active = true;
+    speakState.btn = btn || null;
+    speakState.statusCb = statusCb || null;
+    setBtnPlaying(speakState.btn, true);
+    if (statusCb) statusCb("正在连接" + langName(lang) + "在线语音…（没声会自动切换备用语音）");
+    playChunk(splitForTTS(text), 0, lang, token, 0);
+  }
+  function playChunk(chunks, idx, lang, token, srcIdx){
+    if (token !== speakState.token) return;
+    if (idx >= chunks.length){ finishSpeak(token, langName(lang) + "朗读完成。", "ok"); return; }
+    var urls = ttsUrls(chunks[idx], lang);
+    if (srcIdx >= urls.length){
+      fallbackSpeak(chunks.slice(idx).join(""), lang, token);
+      return;
+    }
+    var audio = new Audio(urls[srcIdx]);
+    audio.preload = "auto";
+    speakState.audio = audio;
+    var settled = false, playing = false;
+    function nextSource(why){
+      if (settled || token !== speakState.token) return;
+      settled = true;
+      clearTimeout(speakState.timer);
+      if (speakState.statusCb && srcIdx + 1 < urls.length)
+        speakState.statusCb("一路" + langName(lang) + "语音" + why + "，正在切换备用语音…");
+      playChunk(chunks, idx, lang, token, srcIdx + 1);
+    }
+    speakState.timer = setTimeout(function(){
+      if (!playing) nextSource("6 秒没出声");
+    }, 6000);
+    audio.onplaying = function(){
+      if (token !== speakState.token) return;
+      playing = true;
+      clearTimeout(speakState.timer);
+      if (speakState.statusCb) speakState.statusCb("正在朗读" + langName(lang) + "…再点一次按钮可停止。", "ok");
+    };
+    audio.onended = function(){
+      if (settled || token !== speakState.token) return;
+      settled = true;
+      clearTimeout(speakState.timer);
+      playChunk(chunks, idx + 1, lang, token, 0);
+    };
+    audio.onerror = function(){ nextSource("连不上"); };
+    var p;
+    try{ p = audio.play(); }catch(e){ nextSource("播放失败"); return; }
+    if (p && p.catch) p.catch(function(){
+      if (token !== speakState.token) return;
+      nextSource("播放被拦截或连不上");
+    });
+  }
+  function fallbackSpeak(text, lang, token){
+    if (token !== speakState.token) return;
+    var name = langName(lang);
+    function giveUp(){
+      var msg = "朗读没成功：在线" + name + "语音连不上，手机也没有可用的" + name +
+        "语音包。请检查网络和媒体音量；泰语还可以点「大字展示」给对方看。";
+      finishSpeak(token, msg, "err");
+      toast(msg, 4500);
+    }
+    if (!("speechSynthesis" in window)){ giveUp(); return; }
+    loadVoices();
+    var v = null;
+    var prefixes = lang === "yue-Hant-HK" ? ["yue", "zh-hk", "zh"]
+      : [lang.toLowerCase(), lang.slice(0,2)];
+    for (var pi=0; pi<prefixes.length && !v; pi++){
+      for (var i=0;i<voices.length;i++){
+        var vl = (voices[i].lang || "").toLowerCase().replace("_", "-");
+        if (vl === prefixes[pi] || vl.indexOf(prefixes[pi] + "-") === 0){ v = voices[i]; break; }
+      }
+    }
+    if (voices.length && !v){ giveUp(); return; }
+    if (speakState.statusCb) speakState.statusCb("在线语音连不上，改用手机自带" + name + "语音…");
+    try{
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = v ? v.lang : (lang === "yue-Hant-HK" ? "zh-HK" : lang);
+      u.rate = lang === "th-TH" ? 0.88 : 0.98;
+      if (v) u.voice = v;
+      var started = false;
+      speakState.timer = setTimeout(function(){
+        if (!started && token === speakState.token){
+          try{ window.speechSynthesis.cancel(); }catch(e){}
+          giveUp();
+        }
+      }, 2500);
+      u.onstart = function(){
+        started = true; clearTimeout(speakState.timer);
+        if (speakState.statusCb) speakState.statusCb("正在朗读" + name + "（手机自带语音）…", "ok");
+      };
+      u.onend = function(){ clearTimeout(speakState.timer); finishSpeak(token, name + "朗读完成。", "ok"); };
+      u.onerror = function(ev){
+        clearTimeout(speakState.timer);
+        if (token !== speakState.token) return;
+        if (ev && (ev.error === "interrupted" || ev.error === "canceled")){
+          finishSpeak(token, "已停止朗读。", "ok"); return;
+        }
+        giveUp();
+      };
+      window.speechSynthesis.speak(u);
+      try{ window.speechSynthesis.resume(); }catch(e){}
+    }catch(e){ giveUp(); }
+  }
+
+  /* ================= 粤语规范化 ================= */
+  function applyWordMap(text, map){
+    var sorted = map.slice().sort(function(a,b){ return b[0].length - a[0].length; });
+    var out = "", i = 0;
+    while (i < text.length){
+      var matched = null;
+      for (var j=0;j<sorted.length;j++){
+        if (text.substr(i, sorted[j][0].length) === sorted[j][0]){ matched = sorted[j]; break; }
+      }
+      if (matched){ out += matched[1]; i += matched[0].length; }
+      else { out += text[i]; i++; }
+    }
+    return out;
+  }
+  function normalizeForTranslation(text, fromCantonese){
+    var t = String(text).replace(/[\u3000\t]+/g, " ").trim();
+    t = t.replace(/^(嗯+|啊+|呃+|额+|那个|这个那个|就是说|然后呢|咁样|嗱)[，,、\s]*/g, "");
+    t = t.replace(/[，,、\s]*(嗯+|啊+|啦|喇|啫|嘞|㗎|咯|啰|呢|吧|嘛|哦|喔)[。！？!?]*$/g, "");
+    t = t.replace(/([。！？!?，,])\1+/g, "$1");
+    if (fromCantonese) t = applyWordMap(t, YUE_TO_WRITTEN);
+    t = t.replace(/啥/g, "什么").replace(/咋/g, "怎么").replace(/多少钱啊/g, "多少钱");
+    t = t.replace(/\s+/g, " ").trim();
+    if (t && !/[。！？!?.]$/.test(t) && /(吗|多少钱|几多钱|多少|哪里|什么|为什么|怎么|什么时候|有没有|可以吗)$/.test(t)) t += "？";
+    return t;
+  }
+  function toCantoneseDisplay(text){ return applyWordMap(String(text), WRITTEN_TO_YUE); }
+  function cantoneseOfPhrase(p){ return toCantoneseDisplay(p.zh.split("/")[0].trim()); }
+
+  /* ================= 在线翻译（双接口先到先得 + 超时） ================= */
+  function fetchJSONTimeout(url, ms){
+    var ctl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function(){ try{ ctl.abort(); }catch(e){} }, ms) : null;
+    return fetch(url, ctl ? {signal:ctl.signal} : undefined).then(function(r){
+      if (timer) clearTimeout(timer);
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }, function(e){
+      if (timer) clearTimeout(timer);
+      throw e;
+    });
+  }
+  function viaMyMemory(text, pair){
+    var url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
+              "&langpair=" + encodeURIComponent(pair);
+    return fetchJSONTimeout(url, 8000).then(function(data){
+      var t = data && data.responseData && data.responseData.translatedText;
+      if (!t || /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID/i.test(t)) throw new Error("quota");
+      return t.trim();
+    });
+  }
+  function viaGoogle(text, sl, tl){
+    var url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl +
+              "&tl=" + tl + "&dt=t&q=" + encodeURIComponent(text);
+    return fetchJSONTimeout(url, 8000).then(function(data){
+      if (!data || !data[0]) throw new Error("empty");
+      var t = data[0].map(function(seg){ return seg && seg[0] ? seg[0] : ""; }).join("");
+      if (!t) throw new Error("empty");
+      return t.trim();
+    });
+  }
+  function translateFast(text, sl, tl, pair){
+    return new Promise(function(resolve, reject){
+      var done = false, fails = 0, lastErr = null;
+      [viaGoogle(text, sl, tl), viaMyMemory(text, pair)].forEach(function(pr){
+        pr.then(function(v){
+          if (!done){ done = true; resolve(v); }
+        }, function(e){
+          fails++; lastErr = e;
+          if (fails >= 2 && !done) reject(lastErr || new Error("fail"));
+        });
+      });
+    });
+  }
+  function normalizeKey(s){
+    return String(s).toLowerCase().replace(/[\s，。！？、,.!?;；:：'"“”‘’/／·…—-]/g, "");
+  }
+  // kind: zh-th | yue-th | th-yue
+  function offlineMatch(text, kind){
+    var n = normalizeKey(text);
+    if (!n) return null;
+    var nn = normalizeKey(normalizeForTranslation(text, kind === "yue-th"));
+    for (var i=0;i<PHRASES.length;i++){
+      var p = PHRASES[i];
+      if (kind === "th-yue"){
+        if (normalizeKey(p.th) === n) return {dst:cantoneseOfPhrase(p), ro:""};
+      } else {
+        var pz = normalizeKey(p.zh.replace(/\s*\/\s*/g, "，"));
+        var py = normalizeKey(cantoneseOfPhrase(p));
+        if (pz === n || pz === nn || py === n) return {dst:p.th, ro:p.ro};
+      }
+    }
+    return null;
+  }
+
+
+  /* ================= 灵敏度三档 =================
+     灵敏：短句快速断句、续听快、草稿预览快；抗噪：断句慢、更能忍停顿和背景声。 */
+  var SENS = {
+    level:"high",
+    presets:{
+      high:{label:"灵敏", segMs:700, restartMs:150, interimMs:600, silenceMs:8000, levelLow:5,
+        desc:"灵敏档：实时出字、短句快速断句、自动续听，草稿先出、纠错随后替换。安静、近距离时准确率尽量往 <b>90%</b> 靠；噪音、口音、离得远都会拉低，重要内容请用大字确认。"},
+      balanced:{label:"均衡", segMs:1100, restartMs:350, interimMs:1000, silenceMs:11000, levelLow:9,
+        desc:"均衡档：断句和续听适中，适合一般室内对话。安静、近距离时准确率尽量往 <b>90%</b> 靠；噪音、口音、离得远都会拉低，重要内容请用大字确认。"},
+      quiet:{label:"抗噪", segMs:1700, restartMs:600, interimMs:1400, silenceMs:15000, levelLow:15,
+        desc:"抗噪档：等更久才断句，嘈杂环境少误断，但出字稍慢。准确率受环境影响很大，重要内容请用大字确认。"}
+    }
+  };
+  function sens(){ return SENS.presets[SENS.level]; }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-sens]"), function(b){
+    b.addEventListener("click", function(){
+      SENS.level = b.getAttribute("data-sens");
+      Array.prototype.forEach.call(document.querySelectorAll("[data-sens]"), function(x){
+        x.classList.toggle("active", x === b);
+      });
+      $("sensDesc").innerHTML = sens().desc;
+      if (rec.cfg && rec.cfg.silenceMs){ rec.cfg.silenceMs = sens().silenceMs; armSilenceTimer(); }
+      toast("灵敏度：" + sens().label + "档");
+    });
+  });
+
+  /* ================= 麦克风电平表 =================
+     与识别并行开一条音频流测音量；开不了也不影响识别，只是不显示电平。 */
+  var meter = { stream:null, ctx:null, analyser:null, raf:0, starting:false };
+  function paintMeter(level, hint){
+    Array.prototype.forEach.call(document.querySelectorAll(".level-fill"), function(el){
+      el.style.width = level + "%";
+    });
+    Array.prototype.forEach.call(document.querySelectorAll(".level-num"), function(el){
+      el.textContent = level === null ? "—" : level + "%";
+    });
+    if (hint !== undefined) Array.prototype.forEach.call(document.querySelectorAll(".level-hint"), function(el){
+      el.textContent = hint;
+    });
+  }
+  function startMeter(){
+    if (meter.stream || meter.starting) return;
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
+    meter.starting = true;
+    navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:true, noiseSuppression:true, autoGainControl:true
+    }}).then(function(stream){
+      meter.starting = false;
+      if (!rec.want){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      meter.stream = stream;
+      meter.ctx = new AC();
+      if (meter.ctx.resume) meter.ctx.resume();
+      var src = meter.ctx.createMediaStreamSource(stream);
+      meter.analyser = meter.ctx.createAnalyser();
+      meter.analyser.fftSize = 512;
+      src.connect(meter.analyser);
+      var buf = new Uint8Array(meter.analyser.fftSize);
+      var smooth = 0;
+      (function loop(){
+        if (!meter.analyser) return;
+        meter.analyser.getByteTimeDomainData(buf);
+        var sum = 0;
+        for (var i=0;i<buf.length;i++){ var v = (buf[i]-128)/128; sum += v*v; }
+        var rms = Math.sqrt(sum/buf.length);
+        var level = Math.min(100, Math.round(rms*320));
+        smooth = Math.max(level, Math.round(smooth*0.82));
+        var hint = smooth < sens().levelLow ? "声音偏小，靠近一点"
+          : smooth > 88 ? "太吵或太近，离远一点" : "音量正常";
+        paintMeter(smooth, hint);
+        meter.raf = requestAnimationFrame(loop);
+      })();
+    }, function(){ meter.starting = false; paintMeter(null, "电平不可用，不影响识别"); });
+  }
+  function stopMeter(){
+    cancelAnimationFrame(meter.raf);
+    if (meter.stream) meter.stream.getTracks().forEach(function(t){ t.stop(); });
+    if (meter.ctx && meter.ctx.close) meter.ctx.close().catch(function(){});
+    meter.stream = null; meter.ctx = null; meter.analyser = null;
+    paintMeter(null, "开始聆听后显示");
+  }
+
+  /* ================= 纠错通道（双轨第二轨） =================
+     热词表 + 同音/近音修正 + 上下文规则 + 标点恢复 + 数字格式化 +
+     去填充词（保留否定词）。返回纠错后文本和改动清单，界面标注「已纠错」。 */
+  var HOTWORDS = {
+    zh:["博仁大学","教育管理","宿舍","课程","教室","作业","老师","食堂","图书馆","护照","签证","学费","答辩","寒暑假","研究生","硕士","辅导员","集成电路","微电子","多少钱","不要辣","结账","空调","机场","医院","多少钱"],
+    yue:["唔该","几多钱","边度","埋单","唔好辣","博仁大学","宿舍","洗手间","唔明","听唔明","冇","唔系"],
+    th:["มหาวิทยาลัยธุรกิจบัณฑิตย์","หอพัก","อาจารย์","การบ้าน","ห้องเรียน","ห้องน้ำ","ไม่เผ็ด","เท่าไหร่","ขอบคุณ","สวัสดี","แอร์เสีย","สนามบิน","โรงพยาบาล","ตำรวจ","ไม่เป็นไร","ขอโทษ"]
+  };
+  var FIXES = {
+    zh:[
+      ["博人大学","博仁大学"],["波仁大学","博仁大学"],["泊仁大学","博仁大学"],["博仁大雪","博仁大学"],
+      ["博人","博仁"],["教育管里","教育管理"],["教育馆里","教育管理"],["教育管理学","教育管理"],
+      ["速舍","宿舍"],["住舍","宿舍"],["课成","课程"],["棵程","课程"],["交室","教室"],["教是","教室"],
+      ["石堂","食堂"],["互照","护照"],["护找","护照"],["机常","机场"],["多小钱","多少钱"],["不药辣","不要辣"],["接帐","结账"],["结帐","结账"],["打辩","答辩"],
+      ["研究声","研究生"],["说士","硕士"],["硕是","硕士"],["寒数假","寒暑假"],["集层电路","集成电路"],
+      ["微店子","微电子"],["辅道员","辅导员"],["在哪理","在哪里"],["怎吗","怎么"],["什吗","什么"],
+      ["听不董","听不懂"],["空掉","空调"],["空条","空调"],["轻轨站","轻轨站"],["学废","学费"],
+      ["签正","签证"],["报明","报名"],["图书管","图书馆"]
+    ],
+    yue:[
+      ["吾该","唔该"],["五该","唔该"],["唔该晒","唔该晒"],["几多前","几多钱"],["边到","边度"],["买单","埋单"],["唔好啦","唔好辣"],["吾好","唔好"],["吾系","唔系"],
+      ["吾明","唔明"],["听吾明","听唔明"],["博人大学","博仁大学"],["洗手间","洗手间"]
+    ],
+    th:[
+      ["ขอบคุน","ขอบคุณ"],["ขอบคุณคับ","ขอบคุณครับ"],["สวัสดีคับ","สวัสดีครับ"],
+      ["เท่าไร","เท่าไหร่"],["ไม่เปนไร","ไม่เป็นไร"],["ห้องนำ","ห้องน้ำ"],["อาจาน","อาจารย์"],
+      ["การบาน","การบ้าน"],["ห้องเรียนน","ห้องเรียน"],["แอร์เสียน","แอร์เสีย"],["ไม่เผ็ดด","ไม่เผ็ด"],
+      ["หอพัด","หอพัก"],["โรงพยาบาน","โรงพยาบาล"],["สนามบิล","สนามบิน"],["ขอโทด","ขอโทษ"],
+      ["มหาวิทยาลัยธุรกิจบัณฑิต","มหาวิทยาลัยธุรกิจบัณฑิตย์"],["ธุรกิจบันฑิตย์","ธุรกิจบัณฑิตย์"]
+    ]
+  };
+  function countNeg(text, lang){
+    var pats = lang === "th" ? ["ไม่"] : lang === "yue" ? ["唔","冇","不","没"] : ["不","没","无","别","勿"];
+    var n = 0;
+    pats.forEach(function(p){ n += String(text).split(p).length - 1; });
+    return n;
+  }
+  var ZH_DIGIT = {"零":0,"〇":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"幺":1};
+  function parseZhNumber(s){
+    var total = 0, cur = 0, seen = false;
+    for (var i=0;i<s.length;i++){
+      var ch = s[i];
+      if (ch in ZH_DIGIT){ cur = ZH_DIGIT[ch]; seen = true; }
+      else if (ch === "十"){ total += (cur || 1) * 10; cur = 0; seen = true; }
+      else if (ch === "百"){ total += (cur || 1) * 100; cur = 0; seen = true; }
+      else if (ch === "千"){ total += (cur || 1) * 1000; cur = 0; seen = true; }
+      else if (ch === "万"){ total = (total + cur) * 10000; cur = 0; seen = true; }
+      else return null;
+    }
+    return seen ? total + cur : null;
+  }
+  function formatNumbers(text, lang, changes){
+    var before = text;
+    if (lang === "th"){
+      [["หนึ่งพัน","1000"],["ห้าร้อย","500"],["สี่ร้อย","400"],["สามร้อย","300"],["สองร้อย","200"],
+       ["หนึ่งร้อย","100"],["ยี่สิบ","20"],["สิบห้า","15"],["สิบเอ็ด","11"]].forEach(function(p){
+        text = text.split(p[0]).join(p[1]);
+      });
+    } else {
+      // 课程代码 KE662：k e 六六二 / KE 662 → KE662
+      text = text.replace(/[Kk]\s*[Ee]\s*([0-9]{3})/g, "KE$1");
+      text = text.replace(/[Kk]\s*[Ee]\s*([零〇一二三四五六七八九幺]{3})/g, function(m, d){
+        return "KE" + d.split("").map(function(c){ return ZH_DIGIT[c]; }).join("");
+      });
+      // 逐位读的长数字：五幺四零三 → 51403（教室号等）
+      text = text.replace(/[零〇一二三四五六七八九幺]{3,}/g, function(m){
+        return m.split("").map(function(c){ return ZH_DIGIT[c]; }).join("");
+      });
+      // 带单位的数量：一百二十元 → 120元、二十铢 → 20铢、三点 → 3点
+      text = text.replace(/([一二两三四五六七八九十百千万]+)(元|铢|块钱|块|点钟|点(?!点)|号|楼|分钟|小时|天|个人|人|间|门课|门|学时|岁)/g,
+        function(m, num, unit){
+          if (num.length === 1 && "一二两三四五六七八九".indexOf(num) > -1 && unit !== "点" && unit !== "点钟") return m;
+          var v = parseZhNumber(num);
+          return v === null ? m : v + unit;
+        });
+    }
+    if (text !== before) changes.push("数字格式化");
+    return text;
+  }
+  function stripFillers(text, lang, changes){
+    var before = text, negBefore = countNeg(text, lang);
+    if (lang === "th"){
+      text = text.replace(/(เอ่อ+|อ่า+|อืม+)\s*/g, "");
+    } else if (lang === "yue"){
+      text = text.replace(/^(嗯+|啊+|嗱)[，,、\s]*/g, "");
+      text = text.replace(/([，。！？\s])(嗯+|啊+|呃+)(?=[，。！？\s]|$)/g, "$1");
+    } else {
+      text = text.replace(/^(嗯+|啊+|呃+|额+|那个那个|就是说|然后呢)[，,、\s]*/g, "");
+      text = text.replace(/([，。！？\s])(嗯+|啊+|呃+|额+|就是说|然后呢)(?=[，。！？\s]|$)/g, "$1");
+      text = text.replace(/(.)\1{2,}/g, "$1"); // 结巴重复：我我我→我
+    }
+    text = text.replace(/\s+/g, " ").replace(/^[，,、\s]+/, "").trim();
+    if (countNeg(text, lang) < negBefore) return before; // 否定词绝不能被去掉
+    if (text !== before) changes.push("去填充词");
+    return text;
+  }
+  function restorePunctuation(text, lang, changes){
+    if (!text || /[。！？!?.？]$/.test(text)) return text;
+    var before = text;
+    if (lang === "th"){
+      if (/(ไหม|เท่าไหร่|ที่ไหน|อะไร|เมื่อไหร่|ทำไม|อย่างไร|ใคร)$/.test(text)) text += "?";
+    } else if (/(吗|多少钱|几多钱|多少|哪里|边度|什么|乜嘢|为什么|点解|怎么|点样|什么时候|几时|有没有|有冇|可以吗|得唔得|好不好|好唔好)$/.test(text)){
+      text += "？";
+    } else if (text.length >= 4){
+      text += "。";
+    }
+    if (text !== before) changes.push("补标点");
+    return text;
+  }
+  function correctRecognition(raw, lang, context, isFinal){
+    var text = String(raw || "").replace(/[\u3000\t]+/g, " ").trim();
+    var changes = [];
+    if (!text) return {text:"", changes:changes, changed:false};
+    var ctx = String(context || "");
+    // 上下文规则：前面在聊校园，昨夜多半是作业；聊宿舍，速射多半是宿舍
+    if (lang !== "th" && /(作业|课程|老师|教室|大学)/.test(ctx) && text.indexOf("昨夜") > -1){
+      text = text.split("昨夜").join("作业"); changes.push("昨夜→作业（上下文）");
+    }
+    if (lang !== "th" && /(宿舍|房间|空调)/.test(ctx) && text.indexOf("速射") > -1){
+      text = text.split("速射").join("宿舍"); changes.push("速射→宿舍（上下文）");
+    }
+    (FIXES[lang] || FIXES.zh).forEach(function(p){
+      if (p[0] !== p[1] && text.indexOf(p[0]) > -1){
+        text = text.split(p[0]).join(p[1]);
+        changes.push(p[0] + "→" + p[1]);
+      }
+    });
+    // 粤语口语先纠错、翻译前再转书面语（normalizeForTranslation 负责）
+    text = formatNumbers(text, lang, changes);
+    text = stripFillers(text, lang, changes);
+    if (isFinal) text = restorePunctuation(text, lang, changes);
+    var seen = {}, uniq = [];
+    changes.forEach(function(c){ if (!seen[c]){ seen[c] = 1; uniq.push(c); } });
+    return {text:text, changes:uniq, changed:text !== String(raw).trim()};
+  }
+  function fixNoteText(fix, raw){
+    if (!fix || !fix.changed) return "";
+    return "已纠错：" + (fix.changes.length ? fix.changes.join("；") : "已修正识别结果") +
+      (raw && raw !== fix.text ? "（原识别：" + raw + "）" : "");
+  }
+
+  /* ================= 翻译双接口校验 + 回译校验 =================
+     快速通道：任一接口先回就先显示草稿；校验通道：两接口都回后比对，
+     再把译文回译回源语言比对意思、数字、否定词，不一致明确提示。 */
+  var transMemo = {};
+  function similarity(a, b){
+    var x = normalizeKey(a), y = normalizeKey(b);
+    if (!x || !y) return 0;
+    if (x === y) return 1;
+    if (x.length < 2 || y.length < 2) return 0;
+    function grams(s){
+      var m = {};
+      for (var i=0;i<s.length-1;i++){ var g = s.substr(i,2); m[g] = (m[g]||0)+1; }
+      return m;
+    }
+    var gx = grams(x), gy = grams(y), hit = 0, total = 0;
+    Object.keys(gx).forEach(function(g){ total += gx[g]; hit += Math.min(gx[g], gy[g]||0); });
+    Object.keys(gy).forEach(function(g){ total += gy[g]; });
+    return total ? (2*hit)/total : 0;
+  }
+  function extractNumbers(s){
+    return (String(s).match(/\d+(?:\.\d+)?/g) || []).join(",");
+  }
+  function translateVerified(text, sl, tl, pair, revPair, srcLang, onDraft){
+    var memoKey = sl + ">" + tl + "|" + text;
+    if (transMemo[memoKey]){
+      var memoHit = transMemo[memoKey];
+      if (onDraft) onDraft(memoHit.dst);
+      return Promise.resolve(memoHit);
+    }
+    return new Promise(function(resolve, reject){
+      var results = {}, settled = 0, draftShown = false, lastErr = null;
+      function finish(){
+        var dst = results.google || results.mymemory;
+        if (!dst){ reject(lastErr || new Error("fail")); return; }
+        var dual = {
+          both: !!(results.google && results.mymemory),
+          similar: (results.google && results.mymemory)
+            ? similarity(results.google, results.mymemory) : null,
+          alt: (results.google && results.mymemory && results.google !== results.mymemory)
+            ? (dst === results.google ? results.mymemory : results.google) : ""
+        };
+        // 回译校验：译文译回源语言，和原文比意思/数字/否定词
+        translateFast(dst, tl, sl, revPair).then(function(back){
+          var warns = [];
+          if (extractNumbers(text) !== extractNumbers(back)) warns.push("数字对不上");
+          if (countNeg(text, srcLang) !== countNeg(back, srcLang)) warns.push("否定词对不上");
+          var sim = similarity(text, back);
+          if (sim < 0.32 && text.length >= 4) warns.push("回译意思差异较大");
+          var out = {dst:dst, dual:dual, back:{text:back, similar:sim, warns:warns}};
+          transMemo[memoKey] = out;
+          resolve(out);
+        }, function(){
+          var out = {dst:dst, dual:dual, back:null};
+          transMemo[memoKey] = out;
+          resolve(out);
+        });
+      }
+      [["google", viaGoogle(text, sl, tl)], ["mymemory", viaMyMemory(text, pair)]].forEach(function(item){
+        item[1].then(function(v){
+          results[item[0]] = v;
+          if (!draftShown){ draftShown = true; if (onDraft) onDraft(v); }
+          if (++settled === 2) finish();
+        }, function(e){
+          lastErr = e;
+          if (++settled === 2) finish();
+        });
+      });
+    });
+  }
+  function verifyNote(v){
+    if (!v) return {text:"", warn:false};
+    var parts = [], warn = false;
+    if (!v.dual.both){
+      parts.push("校验：只有一个翻译接口有回应，已用该结果，重要内容请大字确认。");
+      warn = true;
+    } else if (v.dual.similar >= 0.5){
+      parts.push("双接口校验一致 ✓");
+    } else {
+      parts.push("双接口译法不一致，已选更常用的一种" +
+        (v.dual.alt ? "（另一译法：" + v.dual.alt + "）" : "") + "，请大字确认。");
+      warn = true;
+    }
+    if (v.back){
+      if (v.back.warns.length){
+        parts.push("回译校验提醒：" + v.back.warns.join("、") + "。回译为「" + v.back.text + "」，请核对。");
+        warn = true;
+      } else {
+        parts.push("回译校验通过（回译：「" + v.back.text + "」）。");
+      }
+    }
+    return {text:parts.join(" "), warn:warn};
+  }
+  function setVerifyNote(id, v){
+    var el = $(id), n = verifyNote(v);
+    el.textContent = n.text;
+    el.classList.toggle("warn", n.warn);
+  }
+
+  /* ================= 语音识别（全程状态反馈） =================
+     同一时间只跑一个识别会话（旁听 / 泰语模式说中文 / 粤语模式说话）。
+     点击立即显示「正在启动麦克风…」，onstart/onaudiostart/onspeechstart/
+     onerror/onend 每一步都写进对应状态框，绝不无反馈。 */
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  /* 麦克风不可用引导：泰语旁听区与粤语语音区各一块，可手动展开；
+     识别不支持 / 权限被拒 / 麦克风启动超时时自动展开对应那块。 */
+  function setMicHelpOpen(id, open){
+    var box = $(id);
+    if (!box) return;
+    box.classList.toggle("open", open);
+    var body = box.querySelector(".mic-help-body");
+    if (body) body.hidden = !open;
+    var btn = box.querySelector(".mic-help-toggle");
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  function showMicHelp(kind){
+    setMicHelpOpen(kind === "yueMic" ? "micHelpYue" : "micHelpThai", true);
+  }
+  ["micHelpThai", "micHelpYue"].forEach(function(id){
+    var box = $(id);
+    if (!box) return;
+    box.querySelector(".mic-help-toggle").addEventListener("click", function(){
+      setMicHelpOpen(id, !box.classList.contains("open"));
+    });
+  });
+  // 一打开就判断：没有识别接口、没有麦克风接口，或嵌在 App 内置浏览器里
+  // （麦克风多半被拦），直接把两块引导展开，省得点了没反应再找。
+  (function autoOpenMicHelp(){
+    var embedded = false;
+    try{ embedded = window.self !== window.top; }catch(e){ embedded = true; }
+    var noMicApi = !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    if (!SR || noMicApi || embedded || !window.isSecureContext){
+      setMicHelpOpen("micHelpThai", true);
+      setMicHelpOpen("micHelpYue", true);
+    }
+  })();
+  var rec = {
+    active:false, want:false, kind:null, recog:null, cfg:null,
+    langIdx:0, audioStarted:false, watchdog:null, restartTimer:null,
+    silenceTimer:null, errorRetries:0, finalText:"",
+    session:0, segTimer:null, lastInterim:"", lastConf:null, lastForcedAt:0
+  };
+  /* 多候选重排：不只看置信度，命中热词加分、填充词多扣分，选最像人话的那条。
+     同时给出置信度与候选分歧，供低置信高亮。 */
+  function chooseAlternative(result, lang){
+    var hot = HOTWORDS[lang] || HOTWORDS.zh;
+    var scored = [];
+    for (var i=0;i<result.length;i++){
+      var alt = result[i], t = alt.transcript || "";
+      var score = (alt.confidence || 0) * 100 + Math.min(t.length, 30) * 0.1;
+      hot.forEach(function(h){ if (t.indexOf(h) > -1) score += 9; });
+      if (/(嗯|啊|呃|เอ่อ|อ่า)/.test(t)) score -= 3;
+      scored.push({text:t, confidence:alt.confidence || 0, score:score});
+    }
+    scored.sort(function(a,b){ return b.score - a.score; });
+    var best = scored[0] || {text:"", confidence:0};
+    var second = scored[1];
+    var disagreement = !!(second && second.text &&
+      normalizeKey(second.text) !== normalizeKey(best.text) &&
+      Math.abs(second.confidence - best.confidence) < 0.15 && best.confidence > 0);
+    return {
+      text:best.text, confidence:best.confidence,
+      low:(best.confidence > 0 && best.confidence < 0.6) || disagreement,
+      disagreement:disagreement
+    };
+  }
+  function bestAlternative(result){ return chooseAlternative(result, "zh").text; }
+  function recStatus(msg, kind){
+    if (rec.cfg && rec.cfg.statusFn) rec.cfg.statusFn(msg, kind);
+  }
+  function resetRecButtons(){
+    // 旁听按钮
+    var lb = $("listenStart");
+    lb.classList.remove("on");
+    lb.textContent = listenState.everStarted ? "继续旁听泰语" : "开始旁听泰语";
+    // 两个说话按钮
+    $("tMicBtn").classList.remove("listening");
+    $("tMicLabel").textContent = "说中文";
+    $("tListenBox").classList.remove("show");
+    $("yMicBtn").classList.remove("listening");
+    $("yMicLabel").textContent = yueState.dir === "yue-th" ? "说粤语" : "说泰语";
+    $("yListenBox").classList.remove("show");
+  }
+  function stopRecognition(notifyMsg){
+    var wasActive = rec.active || rec.want;
+    rec.want = false;
+    rec.active = false;
+    rec.session++;
+    clearTimeout(rec.watchdog);
+    clearTimeout(rec.restartTimer);
+    clearTimeout(rec.silenceTimer);
+    clearTimeout(rec.segTimer);
+    rec.lastInterim = "";
+    stopMeter();
+    if (rec.recog){ try{ rec.recog.stop(); }catch(e){} }
+    var cfg = rec.cfg;
+    rec.recog = null; rec.cfg = null; rec.kind = null;
+    resetRecButtons();
+    if (notifyMsg && cfg && cfg.statusFn) cfg.statusFn(notifyMsg, "ok");
+    return wasActive;
+  }
+  function armSilenceTimer(){
+    if (!rec.cfg || !rec.cfg.silenceMs) return;
+    clearTimeout(rec.silenceTimer);
+    rec.silenceTimer = setTimeout(function(){
+      if (!rec.want) return;
+      var cfg = rec.cfg;
+      stopRecognition();
+      if (cfg && cfg.statusFn)
+        cfg.statusFn("一段时间没听到声音，已自动结束。点说话按钮可以再说。", "ok");
+      if (cfg && cfg.onDone) cfg.onDone();
+    }, rec.cfg.silenceMs);
+  }
+  function recogErrorMessage(err, langLabel){
+    var map = {
+      "not-allowed":"麦克风权限被拒绝，识别已停止。开启方法：手机「设置 → 应用 → 浏览器 → 权限 → 麦克风」改成允许；浏览器地址栏左侧图标里也要允许麦克风。开好后回来再点一次。也可以先改打字或点常用句。",
+      "service-not-allowed":"语音识别服务被禁用，识别已停止。App 内置浏览器常有这个问题，按上面展开的三步用 Chrome 打开再试；或改打字、点常用句，或把语音发给贾维斯翻译。",
+      "language-not-supported":"这台设备不支持" + langLabel + "语音识别，识别已停止。换 Chrome 打开试试；不行就改打字或点常用句，泰语朗读和常用句不受影响。",
+      "audio-capture":"找不到麦克风或麦克风被占用，识别已停止。关掉其他录音/通话应用后重试，或改打字。",
+      "network":"语音识别需要联网，现在连不上识别服务器。检查网络后重试；没网时打字翻译也要联网，常用句离线可用。",
+      "no-speech":"没听清声音，我还在听…靠近手机、放慢再说一次。",
+      "aborted":"识别被中断。"
+    };
+    return map[err] || ("识别出错（" + (err || "未知") + "），已停止。改打字或点常用句，或换 Chrome 打开重试。");
+  }
+  /* 短句快速断句：草稿停住 sens().segMs 没再变（或已带句号/太长），
+     就不等浏览器慢慢定稿，直接把这句送进纠错通道并重启识别续听下一句。 */
+  function forceFinalize(interimText){
+    if (!rec.want || !rec.cfg || !interimText) return;
+    var now = Date.now();
+    if (now - rec.lastForcedAt < 900) return;
+    rec.lastForcedAt = now;
+    clearTimeout(rec.segTimer);
+    rec.lastInterim = "";
+    var cfg = rec.cfg, conf = rec.lastConf;
+    if (cfg.kind === "listen"){
+      addSegment(interimText, conf);
+    } else {
+      rec.finalText += interimText;
+      if (cfg.onInterim) cfg.onInterim("", rec.finalText);
+      if (cfg.onFinal) cfg.onFinal(rec.finalText.trim(), conf);
+    }
+    // 重启识别清掉旧草稿缓冲，自动续听
+    rec.session++;
+    if (rec.recog){ try{ rec.recog.stop(); }catch(e){} }
+    clearTimeout(rec.restartTimer);
+    rec.restartTimer = setTimeout(function(){ if (rec.want) launchRecog(); }, sens().restartMs);
+  }
+  function armSegTimer(interimText){
+    clearTimeout(rec.segTimer);
+    if (!interimText) return;
+    var minLen = rec.cfg && rec.cfg.correctLang === "th" ? 6 : 4;
+    if (interimText.length < minLen) return;
+    if (/[。！？!?]$/.test(interimText) || interimText.length > 70){
+      var t = interimText;
+      rec.segTimer = setTimeout(function(){
+        if (rec.want && rec.lastInterim === t) forceFinalize(t);
+      }, 250);
+      return;
+    }
+    rec.segTimer = setTimeout(function(){
+      if (rec.want && rec.lastInterim === interimText) forceFinalize(interimText);
+    }, sens().segMs);
+  }
+  function launchRecog(){
+    if (!rec.want || !rec.cfg) return;
+    var cfg = rec.cfg;
+    var lang = cfg.langs[rec.langIdx];
+    var session = ++rec.session;
+    rec.audioStarted = false;
+    try{
+      var r = new SR();
+      rec.recog = r;
+      r.lang = lang;
+      r.interimResults = true;   // 实时出字（快速通道草稿）
+      r.continuous = true;       // 持续聆听，配合自动续听
+      r.maxAlternatives = 5;     // 多候选供纠错通道重排
+      r.onstart = function(){
+        if (!rec.want) return;
+        recStatus("识别服务已启动（" + cfg.langLabel + " " + lang + "），正在打开麦克风…");
+      };
+      r.onaudiostart = function(){
+        if (!rec.want || session !== rec.session) return;
+        rec.audioStarted = true;
+        clearTimeout(rec.watchdog);
+        startMeter();
+        recStatus((cfg.kind === "listen"
+          ? "麦克风已打开，正在旁听泰语对话…手机放桌上靠近说话人，不用再碰它。点红色按钮暂停。"
+          : "麦克风已打开，请说" + cfg.langLabel + "…实时出字，说完一句自动翻译。点红色按钮结束。"), "ok");
+        armSilenceTimer();
+      };
+      r.onsoundstart = function(){ if (rec.want) recStatus("听到声音了，正在识别" + cfg.langLabel + "…"); };
+      r.onspeechstart = function(){ if (rec.want) recStatus("听到说话，正在识别" + cfg.langLabel + "…"); };
+      r.onspeechend = function(){ if (rec.want) recStatus("这句说完了，正在出字…"); };
+      r.onnomatch = function(){
+        if (rec.want) recStatus("听到声音但没识别出" + cfg.langLabel + "，靠近手机、放慢语速再说一次，我还在听…", "err");
+      };
+      r.onresult = function(ev){
+        if (!rec.want || session !== rec.session) return;
+        rec.errorRetries = 0;
+        armSilenceTimer();
+        var interim = "", interimConf = null;
+        for (var i = ev.resultIndex; i < ev.results.length; i++){
+          var res = ev.results[i];
+          var pick = chooseAlternative(res, cfg.correctLang || "zh");
+          if (res.isFinal){
+            clearTimeout(rec.segTimer);
+            rec.lastInterim = "";
+            if (cfg.kind === "listen") addSegment(pick.text, pick);
+            else { rec.finalText += pick.text; rec.lastConf = pick; }
+          } else { interim += pick.text; interimConf = pick; }
+        }
+        interim = interim.trim();
+        if (interim){
+          rec.lastInterim = interim;
+          rec.lastConf = interimConf;
+          armSegTimer(interim);
+        }
+        if (cfg.onInterim) cfg.onInterim(interim, rec.finalText);
+        if (cfg.kind !== "listen" && rec.finalText.trim() && cfg.onFinal)
+          cfg.onFinal(rec.finalText.trim(), rec.lastConf);
+      };
+      r.onerror = function(ev){
+        if (!rec.want || session !== rec.session) return;
+        var err = ev && ev.error;
+        if (err === "aborted") return;
+        if (err === "no-speech"){
+          recStatus(recogErrorMessage(err, cfg.langLabel), "err");
+          return; // onend 会续听
+        }
+        if ((err === "language-not-supported" || err === "service-not-allowed") &&
+            rec.langIdx < cfg.langs.length - 1){
+          rec.langIdx++;
+          recStatus(cfg.langLabel + "识别语言 " + lang + " 不支持，自动切换备用语言 " +
+            cfg.langs[rec.langIdx] + " 继续听…");
+          return; // onend 续听时用新语言
+        }
+        if (err === "network" && cfg.kind === "listen" && rec.errorRetries < 3){
+          rec.errorRetries++;
+          recStatus("识别服务器连不上（网络问题），正在第 " + rec.errorRetries + " 次自动重试…", "err");
+          return;
+        }
+        var msg = recogErrorMessage(err, cfg.langLabel);
+        var doneCfg = cfg;
+        if (err === "not-allowed" || err === "service-not-allowed" ||
+            err === "language-not-supported" || err === "audio-capture")
+          showMicHelp(cfg.kind);
+        stopRecognition();
+        if (doneCfg.statusFn) doneCfg.statusFn(msg, "err");
+        toast("语音识别已停止，看状态框里的原因", 3500);
+      };
+      r.onend = function(){
+        if (!rec.want || session !== rec.session) return;
+        // 浏览器自行结束：按灵敏度档自动续听
+        clearTimeout(rec.restartTimer);
+        rec.restartTimer = setTimeout(function(){
+          if (rec.want) launchRecog();
+        }, sens().restartMs);
+      };
+      r.start();
+      clearTimeout(rec.watchdog);
+      rec.watchdog = setTimeout(function(){
+        if (rec.want && !rec.audioStarted){
+          showMicHelp(cfg.kind);
+          recStatus("麦克风 5 秒还没启动：可能是这个浏览器（App 内置 WebView）不支持语音识别，或权限没开。按上面展开的三步用 Chrome 打开；也可以先打字、点常用句，或把语音发给贾维斯翻译。", "err");
+        }
+      }, 5000);
+    }catch(e){
+      var doneCfg2 = cfg;
+      showMicHelp(cfg.kind);
+      stopRecognition();
+      if (doneCfg2.statusFn)
+        doneCfg2.statusFn("语音识别启动失败（" + (e && e.message ? e.message : "未知错误") +
+          "）。请换 Chrome 打开，或改打字、点常用句。", "err");
+    }
+  }
+  function startRecognition(cfg){
+    stopSpeak();
+    stopRecognition();
+    rec.cfg = cfg;
+    rec.kind = cfg.kind;
+    rec.langIdx = 0;
+    rec.errorRetries = 0;
+    rec.finalText = "";
+    // 点击立即反馈
+    cfg.statusFn("正在启动麦克风…（识别语言：" + cfg.langLabel + " " + cfg.langs[0] +
+      "）如果弹出权限请求，请点「允许」。");
+    if (cfg.btn){
+      cfg.btn.classList.add("listening");
+      if (cfg.btnLabelEl) cfg.btnLabelEl.textContent = "正在启动…点我停止";
+    }
+    if (!SR){
+      showMicHelp(cfg.kind);
+      var msg = "这个浏览器不支持语音识别（没有 SpeechRecognition），" + cfg.langLabel +
+        "语音输入用不了。按上面展开的三步用 Chrome 打开再试；也可以把语音发给贾维斯翻译。打字翻译、常用句和朗读不受影响。";
+      rec.cfg = null; rec.kind = null;
+      resetRecButtons();
+      cfg.statusFn(msg, "err");
+      toast("不支持语音识别，请换 Chrome 或打字", 3500);
+      return false;
+    }
+    rec.want = true;
+    rec.active = true;
+    launchRecog();
+    return true;
+  }
+  function toggleMic(cfg){
+    if (rec.want && rec.kind === cfg.kind){
+      var done = cfg.onDone;
+      stopRecognition("已停止聆听。");
+      if (done) done();
+      return;
+    }
+    startRecognition(cfg);
+  }
+
+  /* ================= 旁听字幕 ================= */
+  var listenState = { segments:[], seq:0, font:2, interimTimer:null, interimSeq:0, everStarted:false };
+  function listenStatus(msg, kind){
+    if (kind === "ok" && rec.want && rec.kind === "listen")
+      setBoxHtml("listenStatus", '<span class="dotlive"></span>' + esc(msg), kind);
+    else setBox("listenStatus", msg, kind);
+  }
+  function scrollSubs(){ var b = $("subStream"); b.scrollTop = b.scrollHeight; }
+  function nowTime(){
+    var d = new Date();
+    function pad(n){ return (n<10?"0":"") + n; }
+    return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+  }
+  function addSegment(thRaw, conf){
+    thRaw = String(thRaw).trim();
+    if (!thRaw) return;
+    $("subEmpty").hidden = true;
+    // 纠错通道：带上一句上下文修正热词/近音/数字/标点
+    var ctx = listenState.segments.slice(-2).map(function(s){ return s.th; }).join(" ");
+    var fix = correctRecognition(thRaw, "th", ctx, true);
+    var th = fix.text || thRaw;
+    var low = !!(conf && conf.low);
+    var seg = {id:++listenState.seq, time:nowTime(), th:th, raw:thRaw, zh:"翻译中…",
+               fixed:fix.changed, low:low};
+    listenState.segments.push(seg);
+    if (listenState.segments.length > 200) listenState.segments.shift();
+    var div = document.createElement("div");
+    div.className = "sub" + (low ? " lowconf" : "");
+    div.id = "seg-" + seg.id;
+    div.innerHTML = '<div class="stime">' + seg.time +
+      (fix.changed ? '<span class="badge fix">已纠错</span>' : '') +
+      (low ? '<span class="badge low">置信度低 · 请确认</span>' : '') + '</div>' +
+      '<div class="sth thai">' + esc(th) + '</div>' +
+      (fix.changed ? '<div class="sraw">原识别：' + esc(thRaw) +
+        (fix.changes.length ? "（" + esc(fix.changes.join("；")) + "）" : "") + '</div>' : '') +
+      '<div class="szh pending">翻译中…</div>' +
+      '<div class="sverify"></div>' +
+      '<button type="button" class="sbig">大字确认这句</button>';
+    $("subStream").insertBefore(div, $("subInterim"));
+    div.querySelector(".sbig").addEventListener("click", function(){
+      if (!seg.zh || seg.zh === "翻译中…"){ toast("这句还在翻译，稍等一下"); return; }
+      openBig(seg.th, seg.zh,
+        (seg.low ? "置信度低，" : "") + (seg.fixed ? "已纠错，" : "") + "请对方确认意思",
+        "zh-CN");
+    });
+    setInterim("");
+    scrollSubs();
+    // 快速通道先出草稿译文，校验通道随后替换并标注
+    translateVerified(th, "th", "zh-CN", "th|zh-CN", "zh-CN|th", "th", function(draft){
+      seg.zh = draft;
+      var el = $("seg-" + seg.id);
+      if (el){ var z = el.querySelector(".szh"); z.textContent = draft; z.classList.remove("pending"); }
+      scrollSubs();
+    }).then(function(v){
+      seg.zh = v.dst;
+      var el = $("seg-" + seg.id);
+      if (el){
+        var z = el.querySelector(".szh"); z.textContent = v.dst; z.classList.remove("pending");
+        var n = verifyNote(v), sv = el.querySelector(".sverify");
+        sv.textContent = n.text;
+        sv.classList.toggle("warn", n.warn);
+      }
+      scrollSubs();
+    }, function(){
+      seg.zh = "（这句翻译失败：网络或免费接口问题，新句会继续自动翻译）";
+      var el = $("seg-" + seg.id);
+      if (el){ var z = el.querySelector(".szh"); z.textContent = seg.zh; z.classList.remove("pending"); }
+    });
+  }
+  function setInterim(th){
+    var box = $("subInterim");
+    if (!th){
+      box.hidden = true;
+      $("interimTh").textContent = "";
+      $("interimZh").textContent = "";
+      clearTimeout(listenState.interimTimer);
+      listenState.interimSeq++;
+      return;
+    }
+    $("subEmpty").hidden = true;
+    box.hidden = false;
+    var ctx = listenState.segments.slice(-2).map(function(s){ return s.th; }).join(" ");
+    var fixedTh = correctRecognition(th, "th", ctx, false).text || th;
+    $("interimTh").textContent = fixedTh + "（草稿，纠错中…）";
+    scrollSubs();
+    clearTimeout(listenState.interimTimer);
+    var seq = ++listenState.interimSeq;
+    listenState.interimTimer = setTimeout(function(){
+      translateFast(fixedTh, "th", "zh-CN", "th|zh-CN").then(function(zh){
+        if (seq !== listenState.interimSeq || $("subInterim").hidden) return;
+        $("interimZh").textContent = "（预览）" + zh;
+        scrollSubs();
+      }, function(){});
+    }, sens().interimMs);
+  }
+  $("listenStart").addEventListener("click", function(){
+    if (rec.want && rec.kind === "listen"){
+      stopRecognition();
+      setInterim("");
+      listenStatus("已暂停旁听，字幕记录还在。点「继续旁听泰语」接着听。", "ok");
+      toast("已暂停旁听");
+      return;
+    }
+    listenState.everStarted = true;
+    var btn = this;
+    var ok = startRecognition({
+      kind:"listen", langLabel:"泰语", langs:["th-TH"], correctLang:"th",
+      btn:null, btnLabelEl:null,
+      statusFn:listenStatus,
+      onInterim:function(interim){ setInterim(interim); },
+      onFinal:null, onDone:null, silenceMs:0
+    });
+    if (ok){
+      btn.classList.add("on");
+      btn.textContent = "暂停旁听（正在听泰语）";
+    } else {
+      resetRecButtons();
+    }
+  });
+  $("listenClear").addEventListener("click", function(){
+    listenState.segments = [];
+    Array.prototype.forEach.call($("subStream").querySelectorAll(".sub"), function(el){
+      el.parentNode.removeChild(el);
+    });
+    setInterim("");
+    $("subEmpty").hidden = false;
+    listenStatus("字幕已清空。" + (rec.want && rec.kind === "listen" ? "还在继续旁听。" : "点「开始旁听泰语」开始。"), "ok");
+    toast("字幕已清空");
+  });
+  function setListenFont(n){
+    listenState.font = Math.max(1, Math.min(3, n));
+    $("subStream").className = "substream fs" + listenState.font;
+    scrollSubs();
+    toast("字幕字号：" + ["", "小", "中", "大"][listenState.font]);
+  }
+  $("listenFontUp").addEventListener("click", function(){ setListenFont(listenState.font + 1); });
+  $("listenFontDown").addEventListener("click", function(){ setListenFont(listenState.font - 1); });
+  $("listenCopy").addEventListener("click", function(){
+    if (!listenState.segments.length){
+      listenStatus("还没有字幕记录可复制。先点「开始旁听泰语」听几句。", "err");
+      toast("还没有字幕记录");
+      return;
+    }
+    var text = listenState.segments.map(function(seg){
+      return "[" + seg.time + "] " + seg.th +
+        (seg.fixed ? "（已纠错，原识别：" + seg.raw + "）" : "") +
+        (seg.low ? "（置信度低）" : "") + "\n" + seg.zh;
+    }).join("\n\n");
+    copyText(text, function(){
+      listenStatus("旁听记录已复制（" + listenState.segments.length + " 句）。", "ok");
+      toast("旁听记录已复制");
+    }, function(){
+      listenStatus("复制失败，请长按字幕手动复制。", "err");
+    });
+  });
+  function copyText(text, done, fail){
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){ fallback(); });
+    } else fallback();
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta);
+      ta.select();
+      try{ document.execCommand("copy"); done(); }catch(e){ fail(); }
+      document.body.removeChild(ta);
+    }
+  }
+
+  /* ================= 诊断按钮 ================= */
+  $("testTtsBtn").addEventListener("click", function(){
+    speak("สวัสดีครับ ยินดีต้อนรับสู่ประเทศไทย", "th-TH", this, function(msg, kind){
+      setBox("diagStatus", "泰语朗读测试：" + msg +
+        (kind === "ok" && /完成/.test(msg) ? " 听到泰语声音就说明朗读正常。" : ""), kind);
+    });
+  });
+  $("testMicBtn").addEventListener("click", function(){
+    stopRecognition();
+    stopSpeak();
+    var lines = [];
+    lines.push("正在测试麦克风和语音识别支持情况…");
+    setBox("diagStatus", lines[0]);
+    lines = [];
+    lines.push(SR
+      ? "✓ 语音识别接口：这个浏览器有（" + (window.SpeechRecognition ? "SpeechRecognition" : "webkitSpeechRecognition") + "），能不能识别泰语还要看识别服务，点「开始旁听泰语」时状态框会逐步显示。"
+      : "✗ 语音识别接口：这个浏览器没有，旁听和语音输入用不了。按旁听区展开的三步用 Chrome 打开；打字、常用句、朗读不受影响。");
+    lines.push(window.isSecureContext
+      ? "✓ 安全环境：是（麦克风只允许在 https 等安全页面使用）。"
+      : "✗ 安全环境：不是，麦克风会被浏览器禁用。请用 https 链接打开本页。");
+    loadVoices();
+    var thVoices = voices.filter(function(v){ return /^th/i.test(v.lang || ""); }).length;
+    var yueVoices = voices.filter(function(v){ return /^(yue|zh-hk)/i.test(v.lang || ""); }).length;
+    lines.push("手机自带语音包：泰语 " + thVoices + " 个，粤语 " + yueVoices +
+      " 个（0 个也没关系，朗读优先走在线语音，需要联网）。");
+    function render(kind){
+      setBoxHtml("diagStatus", lines.map(esc).join("<br>"), kind);
+    }
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){
+      showMicHelp("listen");
+      lines.push("✗ 麦克风接口：这个浏览器没有 getUserMedia，多半是 App 内置浏览器限制。按旁听区展开的三步用 Chrome 打开再测。");
+      render("err");
+      toast("麦克风接口不可用，看诊断框", 3500);
+      return;
+    }
+    lines.push("正在请求麦克风权限，弹出请求请点「允许」…");
+    render();
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      lines[lines.length - 1] = "✓ 麦克风权限：已允许，麦克风能打开。点「开始旁听泰语」就能听泰语字幕；如果旁听时状态框报「不支持泰语识别」或「服务被禁用」，就是识别服务的问题，换 Chrome 打开。";
+      render("ok");
+      toast("麦克风正常，权限已允许");
+    }, function(err){
+      showMicHelp("listen");
+      var name = err && err.name;
+      var detail = {
+        "NotAllowedError":"权限被拒绝。开启方法：手机「设置 → 应用 → 浏览器 → 权限 → 麦克风」改成允许，浏览器地址栏左侧图标里也要允许麦克风，然后回来重试。",
+        "NotFoundError":"找不到麦克风设备。检查手机麦克风，或关掉占用麦克风的应用后重试。",
+        "NotReadableError":"麦克风被其他应用占用。关掉通话/录音应用后重试。",
+        "SecurityError":"当前页面环境不允许用麦克风（非 https 或 App 内置浏览器限制）。按旁听区展开的三步用 Chrome 打开。"
+      }[name] || ("打开失败（" + (name || "未知错误") + "）。换 Chrome 打开重试，或先打字、点常用句。");
+      lines[lines.length - 1] = "✗ 麦克风权限：" + detail;
+      render("err");
+      toast("麦克风测试没通过，看诊断框", 3500);
+    });
+  });
+
+
+  /* ================= 两个模式各自的状态（互不干扰） ================= */
+  var activeMode = "thai";
+  var thaiState = { src:"", dst:"", ro:"", history:[], seq:0, debounce:null, fromVoice:false, lowConf:false };
+  var yueState = { dir:"yue-th", src:"", dst:"", ro:"", norm:"", history:[], seq:0, debounce:null, fromVoice:false, lowConf:false };
+  var phraseUI = { thai:{cat:"all"}, yue:{cat:"all"} };
+
+  function pushHistory(state, item, renderFn){
+    state.history = state.history.filter(function(h){ return h.key !== item.key; });
+    state.history.unshift(item);
+    if (state.history.length > 20) state.history = state.history.slice(0, 20);
+    renderFn();
+  }
+
+  /* ---------- 泰语模式翻译：中文 → 泰语 ---------- */
+  function tStatus(msg, kind){ setBox("tStatus", msg, kind); }
+  function showThaiResult(src, dst, ro, note, opts){
+    opts = opts || {};
+    thaiState.src = src; thaiState.dst = dst; thaiState.ro = ro || "";
+    var el = $("tResultText");
+    el.textContent = dst || "译文会出现在这里";
+    el.classList.toggle("empty", !dst);
+    $("tResultRo").textContent = ro || "";
+    el.closest(".result").classList.toggle("lowconf", !!(dst && thaiState.lowConf));
+    $("tBigBtn").classList.toggle("alert", !!(dst && thaiState.lowConf));
+    $("tBigBtn").textContent = dst && thaiState.lowConf ? "大字确认（没听清）" : "大字展示";
+    if (note) tStatus(note, thaiState.lowConf && dst ? "err" : "ok");
+    if (src && dst && !opts.noHistory) pushHistory(thaiState,
+      {key:"zh-th|" + src, dirLabel:"中文 → 泰语", src:src, dst:dst, ro:ro || ""}, renderThaiHistory);
+  }
+  function translateThai(){
+    var raw = $("tInput").value.trim();
+    if (!raw){
+      thaiState.lowConf = false;
+      $("tFixNote").textContent = ""; $("tVerifyNote").textContent = "";
+      showThaiResult("", "", "");
+      tStatus("输入框是空的。打一句中文，或点「说中文」，或点下面的常用句。", "err");
+      return;
+    }
+    // 纠错通道：热词/同音/数字/标点/填充词，语音输入直接替换显示
+    var ctx = thaiState.history.slice(0,2).map(function(h){ return h.src; }).join(" ");
+    var fix = correctRecognition(raw, "zh", ctx, true);
+    var text = fix.text || raw;
+    if (fix.changed && thaiState.fromVoice){
+      $("tInput").value = text;
+      $("tCharCount").textContent = text.length + " / 500";
+    }
+    $("tFixNote").textContent = fixNoteText(fix, raw);
+    var hit = offlineMatch(text, "zh-th");
+    if (hit){
+      $("tVerifyNote").textContent = "离线常用句，已校对，无需在线校验。";
+      $("tVerifyNote").classList.remove("warn");
+      showThaiResult(text, hit.dst, hit.ro, "常用句 · 离线译文，已校对。可以点「朗读泰语」或「大字展示」。");
+      return;
+    }
+    if (!navigator.onLine){
+      tStatus("现在没网，在线翻译用不了。下面的常用句离线可用，点一句就能朗读。", "err");
+      return;
+    }
+    var seq = ++thaiState.seq;
+    var srcForTrans = normalizeForTranslation(text, false);
+    tStatus("正在翻译成泰语…草稿先出，随后双接口+回译校验。");
+    $("tVerifyNote").textContent = "校验中…";
+    $("tVerifyNote").classList.remove("warn");
+    translateVerified(srcForTrans, "zh-CN", "th", "zh-CN|th", "th|zh-CN", "zh", function(draft){
+      if (seq !== thaiState.seq) return;
+      showThaiResult(text, draft, "", "草稿译文已出，正在双接口+回译校验…", {noHistory:true});
+    }).then(function(v){
+      if (seq !== thaiState.seq) return;
+      setVerifyNote("tVerifyNote", v);
+      showThaiResult(text, v.dst, "", thaiState.lowConf
+        ? "这句识别置信度低，已高亮。点「大字确认」让对方核对，或靠近手机重说。"
+        : "翻译完成并已校验。点「朗读泰语」听发音，或「大字展示」给对方看。");
+    }, function(){
+      if (seq !== thaiState.seq) return;
+      $("tVerifyNote").textContent = "";
+      tStatus("翻译没成功（网络或免费接口限流）。稍等几秒再点「立即翻译」，或先用下面的常用句。", "err");
+    });
+  }
+  function scheduleThai(ms){
+    clearTimeout(thaiState.debounce);
+    thaiState.debounce = setTimeout(translateThai, ms || 400);
+  }
+  $("tInput").addEventListener("input", function(){
+    thaiState.fromVoice = false; thaiState.lowConf = false;
+    $("tCharCount").textContent = this.value.length ? this.value.length + " / 500" : "";
+    if (this.value.trim()) scheduleThai();
+  });
+  $("tTransBtn").addEventListener("click", function(){ translateThai(); });
+  $("tClearBtn").addEventListener("click", function(){
+    stopRecognition();
+    thaiState.lowConf = false; thaiState.fromVoice = false;
+    $("tFixNote").textContent = ""; $("tVerifyNote").textContent = "";
+    $("tInput").value = ""; $("tCharCount").textContent = "";
+    showThaiResult("", "", "");
+    tStatus("已清空。打一句中文，或点「说中文」。", "ok");
+    toast("已清空");
+    $("tInput").focus();
+  });
+  $("tMicBtn").addEventListener("click", function(){
+    toggleMic({
+      kind:"thaiMic", langLabel:"中文", langs:["zh-CN"], correctLang:"zh",
+      btn:this, btnLabelEl:$("tMicLabel"),
+      statusFn:tStatus, silenceMs:sens().silenceMs,
+      onInterim:function(interim, finalText){
+        thaiState.fromVoice = true;
+        $("tListenBox").classList.add("show");
+        var combined = (finalText + interim).trim();
+        var fixed = correctRecognition(combined, "zh", "", !!finalText && !interim).text || combined;
+        $("tInterimText").textContent = fixed ? fixed + (interim ? "（草稿）" : "") : "请说话…";
+        $("tInput").value = fixed;
+        $("tCharCount").textContent = $("tInput").value.length + " / 500";
+      },
+      onFinal:function(finalText, conf){
+        thaiState.lowConf = !!(conf && conf.low);
+        scheduleThai(200);
+      },
+      onDone:function(){ if ($("tInput").value.trim()) translateThai(); }
+    });
+    if (rec.want && rec.kind === "thaiMic"){
+      $("tListenBox").classList.add("show");
+      $("tInterimText").textContent = "请说话…";
+    }
+  });
+  $("tSpeakBtn").addEventListener("click", function(){
+    if (!thaiState.dst){ tStatus("还没有泰语译文可朗读。先翻译一句，或点一句常用句。", "err"); toast("先翻译一句"); return; }
+    speak(thaiState.dst, "th-TH", this, tStatus);
+  });
+  $("tBigBtn").addEventListener("click", function(){
+    if (!thaiState.dst){ tStatus("还没有泰语译文可展示。先翻译一句，或点一句常用句。", "err"); toast("先翻译一句"); return; }
+    openBig(thaiState.src, thaiState.dst, thaiState.ro, "th-TH");
+  });
+  $("tCopyBtn").addEventListener("click", function(){
+    if (!thaiState.dst){ tStatus("还没有泰语译文可复制。先翻译一句。", "err"); toast("先翻译一句"); return; }
+    copyText(thaiState.dst, function(){ tStatus("泰语译文已复制。", "ok"); toast("译文已复制"); },
+      function(){ tStatus("复制失败，请长按译文手动复制。", "err"); });
+  });
+  function renderThaiChips(){
+    var chips = ["你好", "谢谢", "多少钱？", "不要辣", "去博仁大学", "请打表"];
+    $("tChips").innerHTML = chips.map(function(c){
+      return '<button type="button" data-q="' + esc(c) + '">' + esc(c) + '</button>';
+    }).join("");
+    Array.prototype.forEach.call($("tChips").querySelectorAll("button"), function(b){
+      b.addEventListener("click", function(){
+        $("tInput").value = b.getAttribute("data-q");
+        $("tCharCount").textContent = $("tInput").value.length + " / 500";
+        translateThai();
+      });
+    });
+  }
+  function renderThaiHistory(){
+    var box = $("tHistList");
+    if (!thaiState.history.length){
+      box.innerHTML = '<p class="hist-empty">还没有记录。翻译一句，或点一句常用句，这里就会留下。</p>';
+      return;
+    }
+    box.innerHTML = thaiState.history.map(function(h, i){
+      return '<button class="histitem" type="button" data-i="' + i + '">' +
+        '<span class="hdir">' + esc(h.dirLabel) + '</span>' +
+        '<div class="hsrc">' + esc(h.src) + '</div>' +
+        '<div class="hdst thai">' + esc(h.dst) + '</div></button>';
+    }).join("");
+    Array.prototype.forEach.call(box.querySelectorAll(".histitem"), function(btn){
+      btn.addEventListener("click", function(){
+        var h = thaiState.history[Number(btn.getAttribute("data-i"))];
+        if (!h) return;
+        $("tInput").value = h.src;
+        $("tCharCount").textContent = h.src.length + " / 500";
+        showThaiResult(h.src, h.dst, h.ro, "已复用记录里的译文。");
+        window.scrollTo({top:0, behavior:"smooth"});
+      });
+    });
+  }
+  $("tClearHist").addEventListener("click", function(){
+    if (!thaiState.history.length){ toast("记录本来就是空的"); return; }
+    thaiState.history = []; renderThaiHistory(); toast("泰语模式记录已清空");
+  });
+
+  /* ---------- 粤语模式翻译：粤语 ⇄ 泰语 ---------- */
+  function yStatus(msg, kind){ setBox("yStatus", msg, kind); }
+  function yDstLang(){ return yueState.dir === "yue-th" ? "th-TH" : "yue-Hant-HK"; }
+  function updateYueLabels(){
+    var toThai = yueState.dir === "yue-th";
+    $("yDirYueTh").classList.toggle("active", toThai);
+    $("yDirThYue").classList.toggle("active", !toThai);
+    $("yInputLabel").textContent = toThai ? "输入粤语（打字或点说话）" : "输入泰语（让对方说话或打字）";
+    $("yInput").placeholder = toThai ? "例如：唔该，去博仁大学几多钱？" : "例如：เท่าไหร่ครับ";
+    $("yResultLabel").textContent = toThai ? "泰语译文" : "粤语译文";
+    $("ySpeakBtn").textContent = toThai ? "朗读泰语" : "朗读粤语";
+    if (!(rec.want && rec.kind === "yueMic"))
+      $("yMicLabel").textContent = toThai ? "说粤语" : "说泰语";
+    renderYueChips();
+  }
+  function showYueResult(src, dst, ro, note, opts){
+    opts = opts || {};
+    yueState.src = src; yueState.dst = dst; yueState.ro = ro || "";
+    var el = $("yResultText");
+    el.textContent = dst || "译文会出现在这里";
+    el.classList.toggle("empty", !dst);
+    el.classList.toggle("thai", yueState.dir === "yue-th");
+    $("yResultRo").textContent = ro || "";
+    $("yNormNote").textContent = (yueState.norm && src && yueState.norm !== src)
+      ? "粤语已转书面语再翻译：" + yueState.norm : "";
+    el.closest(".result").classList.toggle("lowconf", !!(dst && yueState.lowConf));
+    $("yBigBtn").classList.toggle("alert", !!(dst && yueState.lowConf));
+    $("yBigBtn").textContent = dst && yueState.lowConf ? "大字确认（没听清）" : "大字展示";
+    if (note) yStatus(note, yueState.lowConf && dst ? "err" : "ok");
+    if (src && dst && !opts.noHistory) pushHistory(yueState, {
+      key:yueState.dir + "|" + src, dir:yueState.dir,
+      dirLabel:yueState.dir === "yue-th" ? "粤语 → 泰语" : "泰语 → 粤语",
+      src:src, dst:dst, ro:ro || ""
+    }, renderYueHistory);
+  }
+  function translateYue(){
+    var raw = $("yInput").value.trim();
+    if (!raw){
+      yueState.norm = ""; yueState.lowConf = false;
+      $("yFixNote").textContent = ""; $("yVerifyNote").textContent = "";
+      showYueResult("", "", "");
+      yStatus(yueState.dir === "yue-th"
+        ? "输入框是空的。打一句粤语，或点「说粤语」，或点下面的常用句。"
+        : "输入框是空的。让对方点「说泰语」，或打泰语进来。", "err");
+      return;
+    }
+    var toThai = yueState.dir === "yue-th";
+    // 纠错通道：粤语近音/热词或泰语热词，语音输入直接替换显示
+    var ctx = yueState.history.slice(0,2).map(function(h){ return h.src; }).join(" ");
+    var fix = correctRecognition(raw, toThai ? "yue" : "th", ctx, true);
+    var text = fix.text || raw;
+    if (fix.changed && yueState.fromVoice){
+      $("yInput").value = text;
+      $("yCharCount").textContent = text.length + " / 500";
+    }
+    $("yFixNote").textContent = fixNoteText(fix, raw);
+    yueState.norm = toThai ? normalizeForTranslation(text, true) : "";
+    var hit = offlineMatch(text, yueState.dir);
+    if (hit){
+      $("yVerifyNote").textContent = "离线常用句，已校对，无需在线校验。";
+      $("yVerifyNote").classList.remove("warn");
+      showYueResult(text, hit.dst, hit.ro, "常用句 · 离线译文，已校对。");
+      return;
+    }
+    if (!navigator.onLine){
+      yStatus("现在没网，在线翻译用不了。下面的粤语常用句离线可用，点一句就能说。", "err");
+      return;
+    }
+    var seq = ++yueState.seq;
+    yStatus(toThai ? "正在把粤语翻译成泰语…草稿先出，随后双接口+回译校验。"
+                   : "正在把泰语翻译成粤语…草稿先出，随后双接口+回译校验。");
+    $("yVerifyNote").textContent = "校验中…";
+    $("yVerifyNote").classList.remove("warn");
+    var srcForTrans = toThai ? yueState.norm : text;
+    var pr = toThai
+      ? translateVerified(srcForTrans, "zh-CN", "th", "zh-CN|th", "th|zh-CN", "zh", function(draft){
+          if (seq !== yueState.seq) return;
+          showYueResult(text, draft, "", "草稿译文已出，正在双接口+回译校验…", {noHistory:true});
+        })
+      : translateVerified(srcForTrans, "th", "zh-CN", "th|zh-CN", "zh-CN|th", "th", function(draft){
+          if (seq !== yueState.seq) return;
+          showYueResult(text, toCantoneseDisplay(draft), "", "草稿译文已出，正在双接口+回译校验…", {noHistory:true});
+        });
+    pr.then(function(v){
+      if (seq !== yueState.seq) return;
+      setVerifyNote("yVerifyNote", v);
+      var dst = toThai ? v.dst : toCantoneseDisplay(v.dst);
+      showYueResult(text, dst, "", yueState.lowConf
+        ? "这句识别置信度低，已高亮。点「大字确认」让对方核对，或靠近手机重说。"
+        : "翻译完成并已校验。点朗读听发音，或「大字展示」给对方看。");
+    }, function(){
+      if (seq !== yueState.seq) return;
+      $("yVerifyNote").textContent = "";
+      yStatus("翻译没成功（网络或免费接口限流）。稍等几秒再点「立即翻译」，或先用下面的常用句。", "err");
+    });
+  }
+  function scheduleYue(ms){
+    clearTimeout(yueState.debounce);
+    yueState.debounce = setTimeout(translateYue, ms || 400);
+  }
+  function setYueDir(next, keepText){
+    if (yueState.dir === next && !keepText){
+      toast(next === "yue-th" ? "已经是粤语 → 泰语" : "已经是泰语 → 粤语");
+      return;
+    }
+    stopRecognition();
+    yueState.dir = next;
+    yueState.norm = "";
+    updateYueLabels();
+    if (!keepText){
+      if (yueState.dst) $("yInput").value = yueState.dst;
+      $("yCharCount").textContent = $("yInput").value.length ? $("yInput").value.length + " / 500" : "";
+      if ($("yInput").value.trim()) translateYue();
+      else yStatus(next === "yue-th" ? "已切到粤语 → 泰语，讲广东话就行。" : "已切到泰语 → 粤语，让对方说泰语。", "ok");
+    }
+  }
+  $("yDirYueTh").addEventListener("click", function(){ setYueDir("yue-th"); });
+  $("yDirThYue").addEventListener("click", function(){ setYueDir("th-yue"); });
+  $("ySwapBtn").addEventListener("click", function(){
+    setYueDir(yueState.dir === "yue-th" ? "th-yue" : "yue-th");
+  });
+  $("yInput").addEventListener("input", function(){
+    yueState.fromVoice = false; yueState.lowConf = false;
+    $("yCharCount").textContent = this.value.length ? this.value.length + " / 500" : "";
+    if (this.value.trim()) scheduleYue();
+  });
+  $("yTransBtn").addEventListener("click", function(){ translateYue(); });
+  $("yClearBtn").addEventListener("click", function(){
+    stopRecognition();
+    yueState.lowConf = false; yueState.fromVoice = false;
+    $("yFixNote").textContent = ""; $("yVerifyNote").textContent = "";
+    $("yInput").value = ""; $("yCharCount").textContent = "";
+    yueState.norm = "";
+    showYueResult("", "", "");
+    yStatus("已清空。", "ok");
+    toast("已清空");
+    $("yInput").focus();
+  });
+  $("yMicBtn").addEventListener("click", function(){
+    var toThai = yueState.dir === "yue-th";
+    toggleMic({
+      kind:"yueMic",
+      langLabel: toThai ? "粤语" : "泰语",
+      langs: toThai ? ["yue-Hant-HK", "zh-HK", "zh-CN"] : ["th-TH"],
+      correctLang: toThai ? "yue" : "th",
+      btn:this, btnLabelEl:$("yMicLabel"),
+      statusFn:yStatus, silenceMs:sens().silenceMs,
+      onInterim:function(interim, finalText){
+        yueState.fromVoice = true;
+        $("yListenBox").classList.add("show");
+        var combined = (finalText + interim).trim();
+        var fixed = correctRecognition(combined, toThai ? "yue" : "th", "",
+          !!finalText && !interim).text || combined;
+        $("yInterimText").textContent = fixed ? fixed + (interim ? "（草稿）" : "") : "请说话…";
+        $("yInput").value = fixed;
+        $("yCharCount").textContent = $("yInput").value.length + " / 500";
+      },
+      onFinal:function(finalText, conf){
+        yueState.lowConf = !!(conf && conf.low);
+        scheduleYue(200);
+      },
+      onDone:function(){ if ($("yInput").value.trim()) translateYue(); }
+    });
+    if (rec.want && rec.kind === "yueMic"){
+      $("yListenBox").classList.add("show");
+      $("yInterimText").textContent = "请说话…";
+    }
+  });
+  $("ySpeakBtn").addEventListener("click", function(){
+    if (!yueState.dst){ yStatus("还没有译文可朗读。先翻译一句，或点一句常用句。", "err"); toast("先翻译一句"); return; }
+    speak(yueState.dst, yDstLang(), this, yStatus);
+  });
+  $("yBigBtn").addEventListener("click", function(){
+    if (!yueState.dst){ yStatus("还没有译文可展示。先翻译一句，或点一句常用句。", "err"); toast("先翻译一句"); return; }
+    openBig(yueState.src, yueState.dst, yueState.ro, yDstLang());
+  });
+  $("yCopyBtn").addEventListener("click", function(){
+    if (!yueState.dst){ yStatus("还没有译文可复制。先翻译一句。", "err"); toast("先翻译一句"); return; }
+    copyText(yueState.dst, function(){ yStatus("译文已复制。", "ok"); toast("译文已复制"); },
+      function(){ yStatus("复制失败，请长按译文手动复制。", "err"); });
+  });
+  function renderYueChips(){
+    var chips = yueState.dir === "yue-th"
+      ? ["唔该", "几多钱？", "唔好辣", "去博仁大学", "边度有洗手间？", "埋单"]
+      : ["สวัสดีครับ", "ขอบคุณครับ", "เท่าไหร่ครับ"];
+    $("yChips").innerHTML = chips.map(function(c){
+      return '<button type="button" data-q="' + esc(c) + '">' + esc(c) + '</button>';
+    }).join("");
+    Array.prototype.forEach.call($("yChips").querySelectorAll("button"), function(b){
+      b.addEventListener("click", function(){
+        $("yInput").value = b.getAttribute("data-q");
+        $("yCharCount").textContent = $("yInput").value.length + " / 500";
+        translateYue();
+      });
+    });
+  }
+  function renderYueHistory(){
+    var box = $("yHistList");
+    if (!yueState.history.length){
+      box.innerHTML = '<p class="hist-empty">还没有记录。翻译一句，或点一句常用句，这里就会留下。</p>';
+      return;
+    }
+    box.innerHTML = yueState.history.map(function(h, i){
+      return '<button class="histitem" type="button" data-i="' + i + '">' +
+        '<span class="hdir">' + esc(h.dirLabel) + '</span>' +
+        '<div class="hsrc">' + esc(h.src) + '</div>' +
+        '<div class="hdst' + (h.dir === "yue-th" ? " thai" : "") + '">' + esc(h.dst) + '</div></button>';
+    }).join("");
+    Array.prototype.forEach.call(box.querySelectorAll(".histitem"), function(btn){
+      btn.addEventListener("click", function(){
+        var h = yueState.history[Number(btn.getAttribute("data-i"))];
+        if (!h) return;
+        yueState.dir = h.dir;
+        yueState.norm = "";
+        updateYueLabels();
+        $("yInput").value = h.src;
+        $("yCharCount").textContent = h.src.length + " / 500";
+        showYueResult(h.src, h.dst, h.ro, "已复用记录里的译文。");
+        window.scrollTo({top:0, behavior:"smooth"});
+      });
+    });
+  }
+  $("yClearHist").addEventListener("click", function(){
+    if (!yueState.history.length){ toast("记录本来就是空的"); return; }
+    yueState.history = []; renderYueHistory(); toast("粤语模式记录已清空");
+  });
+
+  /* ================= 常用句（两模式各一份，独立搜索/分类） ================= */
+  function renderCats(modeKey){
+    var box = $(modeKey === "thai" ? "tCats" : "yCats");
+    box.innerHTML = CATS.map(function(c){
+      return '<button type="button" data-cat="' + c.id + '" class="' +
+        (c.id === phraseUI[modeKey].cat ? "active" : "") +
+        (c.id === "emergency" ? " cat-emergency" : "") + '">' + c.name + '</button>';
+    }).join("");
+    Array.prototype.forEach.call(box.querySelectorAll("button"), function(b){
+      b.addEventListener("click", function(){
+        phraseUI[modeKey].cat = b.getAttribute("data-cat");
+        renderCats(modeKey);
+        renderPhrases(modeKey);
+        toast("分类：" + b.textContent);
+      });
+    });
+  }
+  function renderPhrases(modeKey){
+    var isThai = modeKey === "thai";
+    var q = $(isThai ? "tPhraseSearch" : "yPhraseSearch").value.trim().toLowerCase();
+    var list = PHRASES.filter(function(p){
+      if (phraseUI[modeKey].cat !== "all" && p.c !== phraseUI[modeKey].cat) return false;
+      if (!q) return true;
+      return p.zh.toLowerCase().indexOf(q) > -1 ||
+             cantoneseOfPhrase(p).indexOf(q) > -1 ||
+             p.th.indexOf(q) > -1 ||
+             p.ro.toLowerCase().indexOf(q) > -1 ||
+             CATNAME[p.c].indexOf(q) > -1;
+    });
+    $(isThai ? "tNoResult" : "yNoResult").hidden = list.length > 0;
+    var grid = $(isThai ? "tPhraseGrid" : "yPhraseGrid");
+    grid.innerHTML = list.map(function(p){
+      var idx = PHRASES.indexOf(p);
+      return '<div class="phrase-card' + (p.c === "emergency" ? " emergency" : "") +
+        '" data-i="' + idx + '" role="button" tabindex="0" aria-label="' + esc(p.zh) + '">' +
+        '<div class="cat">' + CATNAME[p.c] + '</div>' +
+        (isThai
+          ? '<div class="zh">' + esc(p.zh) + '</div>'
+          : '<div class="yue">粤语：' + esc(cantoneseOfPhrase(p)) + '</div>' +
+            '<div class="zh" style="font-size:15px;color:var(--muted);font-weight:500">普通话：' + esc(p.zh) + '</div>') +
+        '<div class="th thai">' + esc(p.th) + '</div>' +
+        '<div class="ro">' + esc(p.ro) + '</div>' +
+        '<div class="cbtns">' +
+          '<button type="button" class="c-speak" data-act="speak-th">朗读泰语</button>' +
+          (isThai ? '' : '<button type="button" class="c-yue" data-act="speak-yue">朗读粤语</button>') +
+          '<button type="button" class="c-big" data-act="big">大字展示</button>' +
+        '</div></div>';
+    }).join("");
+    Array.prototype.forEach.call(grid.querySelectorAll(".phrase-card"), function(card){
+      var p = PHRASES[Number(card.getAttribute("data-i"))];
+      function fill(){
+        if (isThai){
+          var srcText = p.zh.replace(/\s*\/\s*/g, "，");
+          $("tInput").value = srcText;
+          $("tCharCount").textContent = srcText.length + " / 500";
+          showThaiResult(srcText, p.th, p.ro, "常用句 · 离线译文，已校对。点「朗读泰语」或「大字展示」。");
+        } else {
+          yueState.dir = "yue-th";
+          updateYueLabels();
+          var yueText = cantoneseOfPhrase(p);
+          $("yInput").value = yueText;
+          $("yCharCount").textContent = yueText.length + " / 500";
+          yueState.norm = normalizeForTranslation(yueText, true);
+          showYueResult(yueText, p.th, p.ro, "常用句 · 离线译文，已校对。");
+        }
+        window.scrollTo({top:0, behavior:"smooth"});
+        toast("已填入翻译框");
+      }
+      card.addEventListener("click", function(e){
+        var act = e.target && e.target.getAttribute ? e.target.getAttribute("data-act") : null;
+        if (act === "speak-th"){
+          speak(p.th, "th-TH", card.querySelector(".c-speak"), isThai ? tStatus : yStatus);
+          return;
+        }
+        if (act === "speak-yue"){
+          speak(cantoneseOfPhrase(p), "yue-Hant-HK", card.querySelector(".c-yue"), yStatus);
+          return;
+        }
+        if (act === "big"){
+          openBig(isThai ? p.zh : cantoneseOfPhrase(p), p.th, p.ro, "th-TH");
+          return;
+        }
+        fill();
+      });
+      card.addEventListener("keydown", function(e){
+        if (e.key === "Enter" || e.key === " "){ e.preventDefault(); fill(); }
+      });
+    });
+  }
+  $("tPhraseSearch").addEventListener("input", function(){ renderPhrases("thai"); });
+  $("yPhraseSearch").addEventListener("input", function(){ renderPhrases("yue"); });
+
+  /* ================= 数字 ================= */
+  $("nums").innerHTML = NUMS.map(function(n, i){
+    return '<button type="button" class="num" data-i="' + i + '" aria-label="数字 ' + n.n + '">' +
+      '<div class="n">' + n.n + '</div><div class="w thai">' + n.w + '</div><div class="r">' + n.r + '</div></button>';
+  }).join("");
+  Array.prototype.forEach.call($("nums").querySelectorAll(".num"), function(b){
+    b.addEventListener("click", function(){
+      var n = NUMS[Number(b.getAttribute("data-i"))];
+      toast(n.n + " = " + n.w + "（" + n.r + "），正在朗读泰语…");
+      speak(n.w, "th-TH", b, tStatus);
+    });
+  });
+
+  /* ================= 大字模式 ================= */
+  var overlay = $("overlay");
+  function openBig(src, dst, ro, lang){
+    if (!dst){ toast("还没有译文可展示"); return; }
+    stopRecognition();
+    $("overlaySrc").textContent = src || "";
+    var t = $("overlayText");
+    t.textContent = dst;
+    t.className = "otext" + (lang === "th-TH" ? " thai" : "") +
+      (dst.length > 42 ? " xlong" : dst.length > 20 ? " long" : "");
+    $("overlayRo").textContent = ro || "";
+    $("overlayStatus").textContent = "";
+    $("overlaySpeak").textContent = lang === "th-TH" ? "朗读泰语"
+      : lang === "zh-CN" ? "朗读中文" : "朗读粤语";
+    overlay._dst = dst; overlay._lang = lang;
+    overlay.classList.add("show");
+    document.body.style.overflow = "hidden";
+  }
+  function closeBig(){
+    overlay.classList.remove("show");
+    document.body.style.overflow = "";
+    stopSpeak();
+    toast("已关闭大字展示");
+  }
+  overlay.addEventListener("click", closeBig);
+  $("overlayClose").addEventListener("click", function(e){ e.stopPropagation(); closeBig(); });
+  $("overlaySpeak").addEventListener("click", function(e){
+    e.stopPropagation();
+    speak(overlay._dst, overlay._lang, this, function(msg){
+      $("overlayStatus").textContent = msg;
+    });
+  });
+  document.addEventListener("keydown", function(e){
+    if (e.key === "Escape" && overlay.classList.contains("show")) closeBig();
+  });
+
+  /* ================= 模式切换（停掉对方识别与播放） ================= */
+  function switchMode(next){
+    if (activeMode === next){
+      toast(next === "thai" ? "已经在泰语模式" : "已经在粤语模式");
+      return;
+    }
+    stopRecognition();
+    stopSpeak();
+    setInterim("");
+    activeMode = next;
+    $("panelThai").hidden = next !== "thai";
+    $("panelYue").hidden = next !== "yue";
+    var tabThai = $("tabThai"), tabYue = $("tabYue");
+    tabThai.className = "tab" + (next === "thai" ? " active-thai" : "");
+    tabYue.className = "tab" + (next === "yue" ? " active-yue" : "");
+    tabThai.setAttribute("aria-selected", next === "thai" ? "true" : "false");
+    tabYue.setAttribute("aria-selected", next === "yue" ? "true" : "false");
+    resetRecButtons();
+    if (next === "thai"){
+      listenStatus("已切换到泰语模式。点「开始旁听泰语」听字幕，或在下面中文译泰语。", "ok");
+      toast("泰语模式：旁听字幕 + 中文译泰语");
+    } else {
+      yStatus("已切换到粤语模式。讲广东话译泰语，或切方向听泰语译粤语。", "ok");
+      toast("粤语模式：粤语 ⇄ 泰语");
+    }
+    window.scrollTo({top:0, behavior:"smooth"});
+  }
+  $("tabThai").addEventListener("click", function(){ switchMode("thai"); });
+  $("tabYue").addEventListener("click", function(){ switchMode("yue"); });
+
+  /* ================= 初始化 ================= */
+  renderThaiChips();
+  renderCats("thai"); renderPhrases("thai");
+  renderCats("yue"); renderPhrases("yue");
+  renderThaiHistory();
+  renderYueHistory();
+  updateYueLabels();
+  $("tInput").value = "你好";
+  $("tCharCount").textContent = "2 / 500";
+  translateThai();
+  $("yInput").value = "几多钱？";
+  $("yCharCount").textContent = "4 / 500";
+  translateYue();
+})();
+</script>
+</body>
+</html>
