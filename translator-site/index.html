@@ -323,18 +323,20 @@
     <div class="srow" style="margin-top:10px">
       <span class="slabel">识别引擎</span>
       <div class="sens-btns" role="group" aria-label="识别引擎">
-        <button type="button" data-engine="whisper" class="active">本地Whisper（推荐）</button>
+        <button type="button" data-engine="cloud" class="active">云端识别（推荐）</button>
         <button type="button" data-engine="google">谷歌识别</button>
       </div>
     </div>
-    <div class="srow" style="margin-top:8px">
-      <span class="slabel">本地模型</span>
-      <div class="sens-btns" role="group" aria-label="本地模型大小">
-        <button type="button" data-model="Xenova/whisper-tiny" class="active">快速 tiny·约41MB</button>
-        <button type="button" data-model="Xenova/whisper-base">准确 base·约80MB</button>
-      </div>
+    <div style="margin-top:10px;display:grid;gap:8px">
+      <label style="font-size:14px">Groq API Key（只存在这台手机浏览器，不上传仓库）
+        <input id="groqKey" type="password" autocomplete="off" placeholder="gsk_… 在 console.groq.com 免费创建" style="width:100%;padding:10px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff">
+      </label>
+      <label style="font-size:14px">或云端代理网址（Cloudflare Worker，填了优先用它，不用 Key）
+        <input id="asrProxy" type="url" autocomplete="off" placeholder="https://你的-worker.workers.dev" style="width:100%;padding:10px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff">
+      </label>
+      <button type="button" id="saveAsrCfg" style="padding:10px;border-radius:10px">保存识别设置</button>
     </div>
-    <p class="sdesc" id="engineDesc">本地Whisper：在手机里识别，不连谷歌。第一次点旁听会下载模型（tiny 约41MB，建议连WiFi），下完缓存、以后不用再下。约每3秒出一句字幕。粤语用中文模型转普通话文字。</p>
+    <p class="sdesc" id="engineDesc">云端识别：Whisper large-v3-turbo 在云端跑，约每6秒一段、停顿提前出句。先填 Groq Key 或代理网址再点旁听。本地小模型已停用（慢且易幻觉）。</p>
   </div>
 
   <!-- ================= 泰语模式 ================= -->
@@ -1672,14 +1674,8 @@
     }
   }
 
-  /* ================= 本地 Whisper 引擎（不依赖谷歌） =================
-     安卓 Chrome 的 webkitSpeechRecognition 要连谷歌服务，onaudiostart
-     不来时整体不通。本地引擎：getUserMedia 采 PCM → VAD 断句（约3秒一段）
-     → Web Worker 里 transformers.js + Whisper q8 WASM 推理 → 文本走原有
-     纠错/翻译通道。模型首次下载后浏览器缓存。泰语 language=thai；
-     粤语/中文 language=chinese（tiny/base 无粤语专用 token，输出中文文字，
-     再经原有粤语口语转书面规则）。 */
-  var engineMode = "whisper";
+  /* 云端识别引擎：getUserMedia 采 PCM → VAD 断句（约6秒一段）→ WAV 上传 Groq/代理 Whisper large-v3-turbo → 文本走原有纠错/翻译。本地 tiny 已停用。 */
+  var engineMode = "cloud";
   var whisperModel = "Xenova/whisper-tiny";
   var whisper = { worker:null, seq:0, pending:{}, ready:false, loading:false,
                   stream:null, ctx:null, proc:null, src:null, buf:[], bufLen:0,
@@ -1691,101 +1687,24 @@
         x.classList.toggle("active", x === b);
       });
       stopRecognition();
-      $("engineDesc").textContent = engineMode === "whisper"
-        ? "本地Whisper：在手机里识别，不连谷歌。第一次点旁听会下载模型（tiny 约41MB，建议连WiFi），下完缓存、以后不用再下。约每3秒出一句字幕。粤语用中文模型转普通话文字。"
-        : "谷歌识别：浏览器自带语音识别，要连谷歌服务；连不上时旁听会卡住。本地Whisper不依赖它。";
-      toast(engineMode === "whisper" ? "识别引擎：本地Whisper" : "识别引擎：谷歌识别");
+      $("engineDesc").textContent = engineMode === "cloud"
+        ? "云端识别：Whisper large-v3-turbo 在云端跑，约每6秒一段。先填 Groq Key 或代理网址。"
+        : "谷歌识别：浏览器自带，要连谷歌服务；连不上时会卡住。";
+      toast(engineMode === "cloud" ? "识别引擎：云端识别" : "识别引擎：谷歌识别");
     });
   });
-  Array.prototype.forEach.call(document.querySelectorAll("[data-model]"), function(b){
-    b.addEventListener("click", function(){
-      if (whisperModel === b.getAttribute("data-model")) return;
-      whisperModel = b.getAttribute("data-model");
-      Array.prototype.forEach.call(document.querySelectorAll("[data-model]"), function(x){
-        x.classList.toggle("active", x === b);
-      });
-      stopRecognition();
-      if (whisper.worker){ whisper.worker.terminate(); whisper.worker = null; }
-      whisper.ready = false; whisper.loading = false; whisper.pending = {};
-      toast("本地模型已切换，下次开始时重新下载/加载");
-    });
+  // 云端识别设置：Key/代理只存本机 localStorage
+  try{
+    $("groqKey").value = localStorage.getItem("asr_groq_key") || "";
+    $("asrProxy").value = localStorage.getItem("asr_proxy_url") || "";
+  }catch(e){}
+  $("saveAsrCfg").addEventListener("click", function(){
+    try{
+      localStorage.setItem("asr_groq_key", $("groqKey").value.trim());
+      localStorage.setItem("asr_proxy_url", $("asrProxy").value.trim());
+    }catch(e){}
+    toast("识别设置已保存在这台手机");
   });
-  function whisperWorker(){
-    if (whisper.worker) return whisper.worker;
-    var src = [
-      "var asr=null, loading=null;",
-      "async function loadLib(){",
-      "  var urls=['https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5','https://unpkg.com/@huggingface/transformers@3.7.5'];",
-      "  var lastErr=null;",
-      "  for (var i=0;i<urls.length;i++){ try{ return await import(urls[i]); }catch(e){ lastErr=e; } }",
-      "  throw lastErr || new Error('transformers.js 加载失败');",
-      "}",
-      "async function load(model){",
-      "  if (asr) return asr;",
-      "  if (!loading){",
-      "    loading = loadLib().then(function(lib){",
-      "      lib.env.allowLocalModels = false;",
-      "      lib.env.allowRemoteModels = true;",
-      "      lib.env.useBrowserCache = true;",
-      "      lib.env.useCustomCache = false;",
-      "      var files={}, lastPost=0;",
-      "      var opts={dtype:'q8', device:'wasm', progress_callback:function(p){",
-      "        if(p.file && typeof p.loaded==='number' && typeof p.total==='number' && p.total>0) files[p.file]={loaded:p.loaded,total:p.total};",
-      "        var now=Date.now(); if(now-lastPost<600 && p.status!=='done') return; lastPost=now;",
-      "        var L=0,T=0; for(var k in files){L+=files[k].loaded;T+=files[k].total;}",
-      "        postMessage({type:'progress', status:p.status||'', progress:(T>0?Math.min(100,Math.round(L/T*100)):null), loadedMB:Math.round(L/1048576*10)/10, totalMB:Math.round(T/1048576*10)/10});",
-      "      }};",
-      "      // 固定 wasm+q8：与已缓存模型文件一致，避免 WebGPU/WASM 切换反复下载不同文件",
-      "      return lib.pipeline('automatic-speech-recognition', model, opts).then(function(m){ postMessage({type:'device', device:'wasm'}); return m; });",
-      "    }).then(function(m){ asr=m; postMessage({type:'ready'}); return m; });",
-      "  }",
-      "  return loading;",
-      "}",
-      "onmessage = async function(e){",
-      "  var d = e.data || {};",
-      "  try{",
-      "    var m = await load(d.model);",
-      "    if (d.type === 'load') return;",
-      "    var t0 = Date.now();",
-      "    var out = await m(d.audio, { language:d.language, task:'transcribe', chunk_length_s:15, stride_length_s:3, return_timestamps:false, num_beams:1, temperature:0 });",
-      "    postMessage({type:'result', id:d.id, text:(out && out.text) || '', ms:Date.now()-t0});",
-      "  }catch(err){",
-      "    loading = null;",
-      "    postMessage({type:'error', id:d.id, message:String((err && err.message) || err)});",
-      "  }",
-      "};"
-    ].join("\n");
-    var w = new Worker(URL.createObjectURL(new Blob([src], {type:"text/javascript"})), {type:"module"});
-    w.onmessage = function(e){
-      var d = e.data || {};
-      if (d.type === "progress"){
-        if (rec.want && rec.cfg && rec.cfg.statusFn && d.progress !== null)
-          rec.cfg.statusFn("正在准备本地识别模型… 总进度 " + d.progress + "%" +
-            (d.totalMB ? "（" + d.loadedMB + "/" + d.totalMB + "MB）" : "") +
-            "。已缓存的文件不会重下；请连WiFi别关页面。" + (whisper.cacheWarn || ""));
-        return;
-      }
-      if (d.type === "device"){ whisper.device = d.device; return; }
-      if (d.type === "ready"){
-        whisper.ready = true; whisper.loading = false;
-        if (rec.want && rec.cfg && rec.cfg.statusFn)
-          rec.cfg.statusFn(rec.cfg.kind === "listen"
-            ? "本地模型已就绪，正在旁听泰语…约每3秒出一句字幕，手机靠近说话人。"
-            : "本地模型已就绪，请说" + rec.cfg.langLabel + "…说完停顿一下出字。", "ok");
-        return;
-      }
-      var cb = whisper.pending[d.id];
-      if (cb){ delete whisper.pending[d.id]; cb(d); }
-    };
-    w.onerror = function(ev){
-      whisper.loading = false;
-      if (rec.want && rec.cfg && rec.cfg.statusFn)
-        rec.cfg.statusFn("本地识别引擎启动失败（" + (ev.message || "Worker错误") +
-          "）。多半是模型/CDN没下载下来：换WiFi或开VPN后重新点开始；也可以切到「谷歌识别」试试。", "err");
-    };
-    whisper.worker = w;
-    return w;
-  }
   function whisperLang(cfg){
     var l = (cfg.langs && cfg.langs[0]) || "";
     return l.indexOf("th") === 0 ? "thai" : "chinese";
@@ -1828,6 +1747,57 @@
     if (spkClusters.length<3){ spkClusters.push({pitch:pitch}); return spkClusters.length-1; }
     return best;
   }
+
+  function encodeWav16k(float32){
+    var n=float32.length, buf=new ArrayBuffer(44+n*2), v=new DataView(buf);
+    function ws(o,str){for(var i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i));}
+    ws(0,"RIFF");v.setUint32(4,36+n*2,true);ws(8,"WAVEfmt ");v.setUint32(16,16,true);
+    v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,16000,true);
+    v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+    ws(36,"data");v.setUint32(40,n*2,true);
+    for(var i=0;i<n;i++){var x=Math.max(-1,Math.min(1,float32[i]));v.setInt16(44+i*2,x*32767,true);}
+    return new Blob([buf],{type:"audio/wav"});
+  }
+  function cleanAsrText(text){
+    text=String(text||"").trim();
+    if(!text) return "";
+    // 防幻觉重复：同一短词重复6次以上整段丢弃
+    var toks=text.split(/\s+/), counts={};
+    toks.forEach(function(t){counts[t]=(counts[t]||0)+1;});
+    for(var k in counts){ if(toks.length>=8 && counts[k]/toks.length>0.45) return ""; }
+    if(/(.)\1{12,}/.test(text.replace(/\s/g,""))) return "";
+    return text;
+  }
+  function cloudTranscribe(audio,cfg){
+    var lang=(cfg.langs&&cfg.langs[0]||"").indexOf("th")===0?"th":"yue";
+    var wav=encodeWav16k(audio);
+    var proxy="",key="";
+    try{proxy=(localStorage.getItem("asr_proxy_url")||"").trim();key=(localStorage.getItem("asr_groq_key")||"").trim();}catch(e){}
+    var ctrl=("AbortController" in window)?new AbortController():null;
+    var timer=ctrl?setTimeout(function(){ctrl.abort();},20000):null;
+    function done(p){return p.then(function(r){if(timer)clearTimeout(timer);return r;},function(e){if(timer)clearTimeout(timer);throw e;});}
+    if(proxy){
+      return done(fetch(proxy.replace(/\/$/,"")+"?lang="+lang,{method:"POST",headers:{"Content-Type":"audio/wav"},body:wav,signal:ctrl?ctrl.signal:undefined}))
+        .then(function(r){if(!r.ok)throw new Error("代理 HTTP "+r.status);return r.json();})
+        .then(function(d){return cleanAsrText(d.text||"");});
+    }
+    if(!key) return Promise.reject(new Error("还没填 Groq Key 或代理网址：先在页面上方填好并点保存"));
+    var fd=new FormData();
+    fd.append("file",wav,"seg.wav");
+    fd.append("model","whisper-large-v3-turbo");
+    fd.append("language",lang);
+    fd.append("response_format","verbose_json");
+    fd.append("temperature","0");
+    fd.append("prompt",lang==="th"?"ภาษาไทย บทสนทนาทั่วไป มหาวิทยาลัยรังสิต":"廣東話口語，轉成文字。");
+    return done(fetch("https://api.groq.com/openai/v1/audio/transcriptions",{
+      method:"POST",headers:{"Authorization":"Bearer "+key},body:fd,signal:ctrl?ctrl.signal:undefined}))
+      .then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error("Groq HTTP "+r.status+" "+((d.error&&d.error.message)||""));return d;});})
+      .then(function(d){
+        var segs=d.segments||[];
+        if(segs.length && segs.every(function(x){return (x.no_speech_prob||0)>0.85;})) return "";
+        return cleanAsrText(d.text||"");
+      });
+  }
   function flushWhisperSegment(cfg, session){
     if (!whisper.bufLen) return;
     var rate = whisper.ctx ? whisper.ctx.sampleRate : 48000;
@@ -1845,33 +1815,26 @@
     var id = ++whisper.seq;
     whisper.queue++;
     var segT0 = Date.now();
-    if (cfg.kind === "listen" && cfg.statusFn) cfg.statusFn("听到一段，本地识别中…（" + "WASM" + "）", "ok");
-    whisper.pending[id] = function(d){
+    if (cfg.kind === "listen" && cfg.statusFn) cfg.statusFn("听到一段，云端识别中…", "ok");
+    cloudTranscribe(audio,cfg).then(function(text){
       whisper.queue = Math.max(0, whisper.queue - 1);
       if (!rec.want || session !== rec.session) return;
-      if (d.type === "error"){
-        if (cfg.statusFn) cfg.statusFn("本地识别出错：" + d.message +
-          "。换WiFi/开VPN后重新点开始；模型没下完时先等下载进度走完。", "err");
-        return;
-      }
-      var text = String(d.text || "").trim();
       if (!text || WHISPER_JUNK.test(text)) return;
-      rec.errorRetries = 0; rec.lastEvent = "whisper-result";
+      rec.errorRetries = 0; rec.lastEvent = "cloud-result";
       if (cfg.kind === "listen" && cfg.statusFn)
         cfg.statusFn("字幕已出（本段耗时约" + ((Date.now()-segT0)/1000).toFixed(1) + "秒" +
           (whisper.dropped ? "，已丢弃积压" + whisper.dropped + "段保实时" : "") + "），继续旁听中…", "ok");
       armSilenceTimer();
-      if (cfg.kind === "listen"){
-        addSegment(text, null, spkIdx);
-      } else {
+      if (cfg.kind === "listen"){ addSegment(text, null, spkIdx); }
+      else {
         rec.finalText += text;
         if (cfg.onInterim) cfg.onInterim("", rec.finalText);
         if (cfg.onFinal) cfg.onFinal(rec.finalText.trim(), null);
       }
-    };
-    whisperWorker().postMessage(
-      {type:"transcribe", id:id, model:whisperModel, language:whisperLang(cfg), audio:audio},
-      [audio.buffer]);
+    }).catch(function(err){
+      whisper.queue = Math.max(0, whisper.queue - 1);
+      if (cfg.statusFn) cfg.statusFn("云端识别出错：" + ((err&&err.message)||err) + "。检查 Key/代理和网络（Groq 需能连外网）。", "err");
+    });
   }
   function stopWhisperCapture(){
     if (whisper.proc){ try{ whisper.proc.disconnect(); }catch(e){} whisper.proc = null; }
@@ -1886,15 +1849,11 @@
     rec.audioStarted = false; rec.lastEvent = "whisper-start"; spkClusters = []; whisper.dropped = 0;
     if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){
       stopRecognition();
-      cfg.statusFn("这个浏览器没有麦克风接口，本地识别也用不了。请用 Chrome 打开本页再试。", "err");
+      cfg.statusFn("这个浏览器没有麦克风接口，云端识别也用不了。请用 Chrome 打开本页再试。", "err");
       showMicHelp(cfg.kind);
       return;
     }
-    // 先触发模型下载/加载，与开麦克风并行
-    whisper.loading = !whisper.ready;
-    if (!window.caches) whisper.cacheWarn = " 注意：当前浏览器不支持模型缓存，每次打开可能要重下，请用 Chrome 打开。";
-    else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});
-    try{ whisperWorker().postMessage({type:"load", model:whisperModel}); }catch(e){}
+    whisper.ready = true; whisper.loading = false;
     navigator.mediaDevices.getUserMedia({audio:{
       echoCancellation:true, noiseSuppression:true, autoGainControl:true
     }}).then(function(stream){
@@ -1923,22 +1882,16 @@
         else whisper.silenceMs += ms;
         var durMs = whisper.bufLen / rate * 1000;
         // VAD 断句（提速版）：说满约3秒切一段；或已说话且停顿0.5秒提前出句
-        if (durMs >= 3000 || (whisper.speechMs >= 400 && whisper.silenceMs >= 500 && durMs >= 1200)){
+        if (durMs >= 6000 || (whisper.speechMs >= 600 && whisper.silenceMs >= 700 && durMs >= 1800)){
           flushWhisperSegment(cfg, session);
-        } else if (durMs >= 4000){
+        } else if (durMs >= 7000){
           flushWhisperSegment(cfg, session);
         }
       };
       whisper.src.connect(whisper.proc);
       whisper.proc.connect(whisper.ctx.destination);
       rec.audioStarted = true; rec.lastEvent = "whisper-mic-open";
-      cfg.statusFn(whisper.ready
-        ? (cfg.kind === "listen"
-            ? "麦克风已打开，本地Whisper正在旁听泰语…约每3秒出一句字幕。"
-            : "麦克风已打开，请说" + cfg.langLabel + "…说完停顿一下出字。")
-        : "麦克风已打开，正在下载/加载本地识别模型（第一次约" +
-          (whisperModel.indexOf("base") > -1 ? "80" : "41") +
-          "MB，连WiFi等进度）…模型好了自动开始出字，这期间说的话会先录下。", "ok");
+      cfg.statusFn(cfg.kind === "listen" ? "麦克风已打开，云端识别正在旁听泰语…约每6秒出一句字幕。" : "麦克风已打开，请说" + cfg.langLabel + "…说完停顿一下出字。", "ok");
       armSilenceTimer();
     }, function(err){
       if (!rec.want || session !== rec.session) return;
@@ -1958,15 +1911,15 @@
     rec.attempt = 0; rec.simpleMode = !!cfg.simpleFirst; rec.lastEvent = ""; rec.noSpeechCount = 0;
     rec.finalText = "";
     // 点击立即反馈
-    cfg.statusFn(engineMode === "whisper"
-      ? "正在启动本地Whisper识别（" + cfg.langLabel + "）…如果弹出麦克风权限，请点「允许」。第一次会下载模型，请连WiFi等进度走完。"
+    cfg.statusFn(engineMode === "cloud"
+      ? "正在启动云端识别（" + cfg.langLabel + "）…如果弹出麦克风权限，请点「允许」。"
       : "正在启动麦克风…（识别语言：" + cfg.langLabel + " " + cfg.langs[0] +
         "）如果弹出权限请求，请点「允许」。");
     if (cfg.btn){
       cfg.btn.classList.add("listening");
       if (cfg.btnLabelEl) cfg.btnLabelEl.textContent = "正在启动…点我停止";
     }
-    if (engineMode === "whisper"){
+    if (engineMode === "cloud"){
       rec.want = true;
       rec.active = true;
       startWhisperRecognition(cfg);
