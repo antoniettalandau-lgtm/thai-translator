@@ -1030,7 +1030,7 @@
   var meter = { stream:null, ctx:null, analyser:null, raf:0, starting:false };
   function paintMeter(level, hint){
     Array.prototype.forEach.call(document.querySelectorAll(".level-fill"), function(el){
-      el.style.width = level + "%";
+      el.style.width = (level === null ? 0 : level) + "%";
     });
     Array.prototype.forEach.call(document.querySelectorAll(".level-num"), function(el){
       el.textContent = level === null ? "—" : level + "%";
@@ -1040,8 +1040,16 @@
     });
   }
   function startMeter(){
+    // 电平与识别解耦：点按钮就独立启动，成败都不阻塞识别；
+    // AudioContext 在点击手势内先建好，避免异步回调里被浏览器挂起导致电平不动。
+    var AC0 = window.AudioContext || window.webkitAudioContext;
+    if (AC0 && !meter.ctx){ try{ meter.ctx = new AC0(); }catch(e){} }
+    if (meter.ctx && meter.ctx.resume) meter.ctx.resume().catch(function(){});
     if (meter.stream || meter.starting) return;
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return;
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)){
+      paintMeter(null, "电平不可用（无麦克风接口），不影响识别"); return;
+    }
+    paintMeter(null, "正在打开电平表…");
     meter.starting = true;
     navigator.mediaDevices.getUserMedia({audio:{
       echoCancellation:true, noiseSuppression:true, autoGainControl:true
@@ -1049,10 +1057,11 @@
       meter.starting = false;
       if (!rec.want){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
       var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC){ stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+      if (!AC){ stream.getTracks().forEach(function(t){ t.stop(); });
+        paintMeter(null, "电平不可用（无音频分析），不影响识别"); return; }
       meter.stream = stream;
-      meter.ctx = new AC();
-      if (meter.ctx.resume) meter.ctx.resume();
+      if (!meter.ctx) meter.ctx = new AC();
+      if (meter.ctx.resume) meter.ctx.resume().catch(function(){});
       var src = meter.ctx.createMediaStreamSource(stream);
       meter.analyser = meter.ctx.createAnalyser();
       meter.analyser.fftSize = 512;
@@ -1072,7 +1081,8 @@
         paintMeter(smooth, hint);
         meter.raf = requestAnimationFrame(loop);
       })();
-    }, function(){ meter.starting = false; paintMeter(null, "电平不可用，不影响识别"); });
+    }, function(err){ meter.starting = false;
+      paintMeter(null, "电平不可用（" + ((err && err.name) || "未知") + "），不影响识别"); });
   }
   function stopMeter(){
     cancelAnimationFrame(meter.raf);
@@ -1362,7 +1372,7 @@
   var rec = {
     active:false, want:false, kind:null, recog:null, cfg:null,
     langIdx:0, audioStarted:false, watchdog:null, restartTimer:null,
-    silenceTimer:null, errorRetries:0, finalText:"",
+    silenceTimer:null, errorRetries:0, finalText:"", attempt:0, simpleMode:false, lastEvent:"", noSpeechCount:0,
     session:0, segTimer:null, lastInterim:"", lastConf:null, lastForcedAt:0
   };
   /* 多候选重排：不只看置信度，命中热词加分、填充词多扣分，选最像人话的那条。
@@ -1446,7 +1456,7 @@
       "no-speech":"没听清声音，我还在听…靠近手机、放慢再说一次。",
       "aborted":"识别被中断。"
     };
-    return map[err] || ("识别出错（" + (err || "未知") + "），已停止。改打字或点常用句，或换 Chrome 打开重试。");
+    return (map[err] ? "识别错误【" + err + "】：" + map[err] : "识别出错（" + (err || "未知") + "），已停止。改打字或点常用句，或换 Chrome 打开重试。");
   }
   /* 短句快速断句：草稿停住 sens().segMs 没再变（或已带句号/太长），
      就不等浏览器慢慢定稿，直接把这句送进纠错通道并重启识别续听下一句。 */
@@ -1498,17 +1508,20 @@
       rec.recog = r;
       r.lang = lang;
       r.interimResults = true;   // 实时出字（快速通道草稿）
-      r.continuous = true;       // 持续聆听，配合自动续听
-      r.maxAlternatives = 5;     // 多候选供纠错通道重排
+      // 安卓 Chrome 上 continuous+多候选有时 onstart 后永远不进 onaudiostart；
+      // 重试时切简单模式（单句+单候选），靠 onend 自动续听模拟持续旁听。
+      r.continuous = !rec.simpleMode;
+      r.maxAlternatives = rec.simpleMode ? 1 : 5;
       r.onstart = function(){
+        rec.lastEvent = "onstart";
         if (!rec.want) return;
         recStatus("识别服务已启动（" + cfg.langLabel + " " + lang + "），正在打开麦克风…");
       };
       r.onaudiostart = function(){
         if (!rec.want || session !== rec.session) return;
         rec.audioStarted = true;
+        rec.lastEvent = "onaudiostart";
         clearTimeout(rec.watchdog);
-        startMeter();
         recStatus((cfg.kind === "listen"
           ? "麦克风已打开，正在旁听泰语对话…手机放桌上靠近说话人，不用再碰它。点红色按钮暂停。"
           : "麦克风已打开，请说" + cfg.langLabel + "…实时出字，说完一句自动翻译。点红色按钮结束。"), "ok");
@@ -1522,7 +1535,7 @@
       };
       r.onresult = function(ev){
         if (!rec.want || session !== rec.session) return;
-        rec.errorRetries = 0;
+        rec.errorRetries = 0; rec.attempt = 0; rec.noSpeechCount = 0; rec.lastEvent = "onresult";
         armSilenceTimer();
         var interim = "", interimConf = null;
         for (var i = ev.resultIndex; i < ev.results.length; i++){
@@ -1548,9 +1561,24 @@
       r.onerror = function(ev){
         if (!rec.want || session !== rec.session) return;
         var err = ev && ev.error;
-        if (err === "aborted") return;
+        rec.lastEvent = "onerror:" + err;
+        if (err === "aborted"){
+          // 不是我们主动停的 aborted：有限次自动重试，绝不静默卡住
+          if (rec.attempt < 2){
+            rec.attempt++; rec.simpleMode = true;
+            recStatus("识别被中断【aborted】，正在第 " + rec.attempt + " 次自动重试（简单模式）…", "err");
+            clearTimeout(rec.restartTimer);
+            rec.restartTimer = setTimeout(function(){ if (rec.want) launchRecog(); }, 700);
+          } else {
+            var acfg = cfg; stopRecognition();
+            if (acfg.statusFn) acfg.statusFn(recogErrorMessage(err, cfg.langLabel) + "已重试2次仍中断，请再点一次开始；还不行请截图状态框发给贾维斯。", "err");
+          }
+          return; // onend 会续听（已停止时 want=false 不续）
+        }
         if (err === "no-speech"){
-          recStatus(recogErrorMessage(err, cfg.langLabel), "err");
+          rec.noSpeechCount++;
+          recStatus(recogErrorMessage(err, cfg.langLabel) +
+            (rec.noSpeechCount >= 3 ? "（已连续 " + rec.noSpeechCount + " 次没听到：确认电平条在动、泰语声音靠近手机；电平不动说明麦克风没真正打开）" : ""), "err");
           return; // onend 会续听
         }
         if ((err === "language-not-supported" || err === "service-not-allowed") &&
@@ -1560,9 +1588,9 @@
             cfg.langs[rec.langIdx] + " 继续听…");
           return; // onend 续听时用新语言
         }
-        if (err === "network" && cfg.kind === "listen" && rec.errorRetries < 3){
-          rec.errorRetries++;
-          recStatus("识别服务器连不上（网络问题），正在第 " + rec.errorRetries + " 次自动重试…", "err");
+        if (err === "network" && rec.errorRetries < 3){
+          rec.errorRetries++; rec.simpleMode = true;
+          recStatus("识别错误【network】：连不上识别服务器（安卓 Chrome 识别走谷歌服务，网络/VPN 不通就会这样），正在第 " + rec.errorRetries + " 次自动重试…", "err");
           return;
         }
         var msg = recogErrorMessage(err, cfg.langLabel);
@@ -1575,6 +1603,7 @@
         toast("语音识别已停止，看状态框里的原因", 3500);
       };
       r.onend = function(){
+        rec.lastEvent = "onend";
         if (!rec.want || session !== rec.session) return;
         // 浏览器自行结束：按灵敏度档自动续听
         clearTimeout(rec.restartTimer);
@@ -1585,11 +1614,25 @@
       r.start();
       clearTimeout(rec.watchdog);
       rec.watchdog = setTimeout(function(){
-        if (rec.want && !rec.audioStarted){
+        if (!rec.want || rec.audioStarted || session !== rec.session) return;
+        // onstart 已到但 onaudiostart 迟迟不来 = 识别服务没真正接上麦克风，
+        // 旧版只提示不处理，用户看到的就是一直卡在「正在打开麦克风」。
+        if (rec.attempt < 2){
+          rec.attempt++; rec.simpleMode = true;
+          recStatus("麦克风 4 秒没真正打开（最后事件：" + (rec.lastEvent || "无") +
+            "），正在第 " + rec.attempt + " 次自动重试（简单模式）…", "err");
+          rec.session++; // 让旧会话回调失效
+          try{ r.abort(); }catch(e){}
+          clearTimeout(rec.restartTimer);
+          rec.restartTimer = setTimeout(function(){ if (rec.want) launchRecog(); }, 600);
+        } else {
           showMicHelp(cfg.kind);
-          recStatus("麦克风 5 秒还没启动：可能是这个浏览器（App 内置 WebView）不支持语音识别，或权限没开。按上面展开的三步用 Chrome 打开；也可以先打字、点常用句，或把语音发给贾维斯翻译。", "err");
+          var wcfg = cfg; stopRecognition();
+          if (wcfg.statusFn) wcfg.statusFn("识别启动失败：服务已启动但麦克风一直没打开（最后事件：" +
+            (rec.lastEvent || "无") + "，已自动重试2次）。常见原因：安卓 Chrome 识别要连谷歌服务，网络/VPN 不通；或站点麦克风权限没放行（地址栏左侧图标→权限→麦克风→允许）。换个网络再点开始；还不行把这段状态截图发给贾维斯。打字和常用句不受影响。", "err");
+          toast("识别启动失败，看状态框原因", 3500);
         }
-      }, 5000);
+      }, 4000);
     }catch(e){
       var doneCfg2 = cfg;
       showMicHelp(cfg.kind);
@@ -1606,6 +1649,7 @@
     rec.kind = cfg.kind;
     rec.langIdx = 0;
     rec.errorRetries = 0;
+    rec.attempt = 0; rec.simpleMode = false; rec.lastEvent = ""; rec.noSpeechCount = 0;
     rec.finalText = "";
     // 点击立即反馈
     cfg.statusFn("正在启动麦克风…（识别语言：" + cfg.langLabel + " " + cfg.langs[0] +
@@ -1627,6 +1671,8 @@
     rec.want = true;
     rec.active = true;
     launchRecog();
+    // 电平独立启动，不等识别 onaudiostart；稍延迟让识别先占麦克风，避免抢占
+    setTimeout(function(){ if (rec.want) startMeter(); }, 800);
     return true;
   }
   function toggleMic(cfg){
