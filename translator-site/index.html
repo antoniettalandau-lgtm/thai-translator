@@ -1699,6 +1699,7 @@
   });
   Array.prototype.forEach.call(document.querySelectorAll("[data-model]"), function(b){
     b.addEventListener("click", function(){
+      if (whisperModel === b.getAttribute("data-model")) return;
       whisperModel = b.getAttribute("data-model");
       Array.prototype.forEach.call(document.querySelectorAll("[data-model]"), function(x){
         x.classList.toggle("active", x === b);
@@ -1724,13 +1725,18 @@
       "  if (!loading){",
       "    loading = loadLib().then(function(lib){",
       "      lib.env.allowLocalModels = false;",
-      "      var opts={dtype:'q8', progress_callback:function(p){ postMessage({type:'progress', status:p.status||'', file:p.file||'', progress:(typeof p.progress==='number'?Math.round(p.progress):null)}); }};",
-      "      var tryDev=function(dev){ var o=Object.assign({},opts,{device:dev}); return lib.pipeline('automatic-speech-recognition', model, o); };",
-      "      // 优先 WebGPU（快数倍），不支持/失败自动回退 WASM",
-      "      if (typeof navigator!=='undefined' && navigator.gpu){",
-      "        return tryDev('webgpu').then(function(m){ postMessage({type:'device', device:'webgpu'}); return m; }, function(){ return tryDev('wasm').then(function(m){ postMessage({type:'device', device:'wasm'}); return m; }); });",
-      "      }",
-      "      return tryDev('wasm').then(function(m){ postMessage({type:'device', device:'wasm'}); return m; });",
+      "      lib.env.allowRemoteModels = true;",
+      "      lib.env.useBrowserCache = true;",
+      "      lib.env.useCustomCache = false;",
+      "      var files={}, lastPost=0;",
+      "      var opts={dtype:'q8', device:'wasm', progress_callback:function(p){",
+      "        if(p.file && typeof p.loaded==='number' && typeof p.total==='number' && p.total>0) files[p.file]={loaded:p.loaded,total:p.total};",
+      "        var now=Date.now(); if(now-lastPost<600 && p.status!=='done') return; lastPost=now;",
+      "        var L=0,T=0; for(var k in files){L+=files[k].loaded;T+=files[k].total;}",
+      "        postMessage({type:'progress', status:p.status||'', progress:(T>0?Math.min(100,Math.round(L/T*100)):null), loadedMB:Math.round(L/1048576*10)/10, totalMB:Math.round(T/1048576*10)/10});",
+      "      }};",
+      "      // 固定 wasm+q8：与已缓存模型文件一致，避免 WebGPU/WASM 切换反复下载不同文件",
+      "      return lib.pipeline('automatic-speech-recognition', model, opts).then(function(m){ postMessage({type:'device', device:'wasm'}); return m; });",
       "    }).then(function(m){ asr=m; postMessage({type:'ready'}); return m; });",
       "  }",
       "  return loading;",
@@ -1754,9 +1760,9 @@
       var d = e.data || {};
       if (d.type === "progress"){
         if (rec.want && rec.cfg && rec.cfg.statusFn && d.progress !== null)
-          rec.cfg.statusFn("正在下载本地识别模型… " + d.progress + "%（" + (d.file || "") +
-            "）第一次要下约" + (whisperModel.indexOf("base") > -1 ? "80" : "41") +
-            "MB，请连WiFi别关页面；下完以后不用再下。");
+          rec.cfg.statusFn("正在准备本地识别模型… 总进度 " + d.progress + "%" +
+            (d.totalMB ? "（" + d.loadedMB + "/" + d.totalMB + "MB）" : "") +
+            "。已缓存的文件不会重下；请连WiFi别关页面。" + (whisper.cacheWarn || ""));
         return;
       }
       if (d.type === "device"){ whisper.device = d.device; return; }
@@ -1839,7 +1845,7 @@
     var id = ++whisper.seq;
     whisper.queue++;
     var segT0 = Date.now();
-    if (cfg.kind === "listen" && cfg.statusFn) cfg.statusFn("听到一段，本地识别中…（" + (whisper.device === "webgpu" ? "WebGPU加速" : "WASM") + "）", "ok");
+    if (cfg.kind === "listen" && cfg.statusFn) cfg.statusFn("听到一段，本地识别中…（" + "WASM" + "）", "ok");
     whisper.pending[id] = function(d){
       whisper.queue = Math.max(0, whisper.queue - 1);
       if (!rec.want || session !== rec.session) return;
@@ -1886,6 +1892,8 @@
     }
     // 先触发模型下载/加载，与开麦克风并行
     whisper.loading = !whisper.ready;
+    if (!window.caches) whisper.cacheWarn = " 注意：当前浏览器不支持模型缓存，每次打开可能要重下，请用 Chrome 打开。";
+    else if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});
     try{ whisperWorker().postMessage({type:"load", model:whisperModel}); }catch(e){}
     navigator.mediaDevices.getUserMedia({audio:{
       echoCancellation:true, noiseSuppression:true, autoGainControl:true
